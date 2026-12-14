@@ -71,7 +71,7 @@
   width: 100%;
   max-width: var(--thread-column);
   margin-inline: auto;
-  padding: 0 var(--thread-inline) var(--hb-gap-sm);
+  padding: var(--hb-gap-sm) var(--thread-inline) var(--hb-gap-sm);
 }
 .hb .inbox-waiting__label {
   margin: 0 0 var(--hb-gap-xs);

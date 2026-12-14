@@ -37,13 +37,13 @@ import {
   RAISED_SURFACE_BORDER_CLASS_NAME,
 } from "../chat/composerPickerStyles";
 import { MateFace } from "../mates/MateFace";
-import { CapsuleButton, IconButton, StatusChip, Strip, type Tone } from "../mates/kit/controls";
+import { CapsuleButton, IconButton, StatusChip, type Tone } from "../mates/kit/controls";
 import { useBarHeights } from "../mates/thread/ThreadPane";
 import { Transcript, type TranscriptEdges } from "../mates/thread/Transcript";
 import { Typing } from "../mates/thread/Typing";
+import { RouteSurfaceHeader } from "../RouteSurface";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
-import { SidebarTrigger } from "../ui/sidebar";
 import "../mates/kit/holobot.css";
 import "../mates/shell/shell.css";
 import "../mates/thread/thread.css";
@@ -429,24 +429,17 @@ export function InboxChatView({
         data-under-bottom={edges.bottom || undefined}
       >
         <div className="thread-pane__top" ref={top}>
-          <Strip
-            className="thread-strip"
-            leading={
-              <>
-                <SidebarTrigger
-                  aria-label={t("workspace:sidebar_toggleThreadSidebar")}
-                  className="size-11 shrink-0 md:hidden"
-                />
-                <span className="thread-pill inbox-chat__pill">
-                  <InboxFace />
-                  <span className="thread-pill__name">{t("workspace:inboxChat_name")}</span>
-                </span>
-                <Badge variant="secondary" size="sm">
-                  {t("workspace:beta")}
-                </Badge>
-              </>
-            }
-            trailing={
+          <RouteSurfaceHeader divider={false}>
+            <div className="flex min-w-0 items-center gap-1.5 select-none">
+              <span className="thread-pill inbox-chat__pill">
+                <InboxFace />
+                <span className="thread-pill__name">{t("workspace:inboxChat_name")}</span>
+              </span>
+              <Badge variant="secondary" size="sm">
+                {t("workspace:beta")}
+              </Badge>
+            </div>
+            <div className="ms-auto flex shrink-0 items-center [-webkit-app-region:no-drag]">
               <IconButton
                 icon="arrow-right"
                 kind="ghost"
@@ -454,8 +447,8 @@ export function InboxChatView({
                 title={t("workspace:inboxChat_openPage")}
                 onClick={onOpenPage}
               />
-            }
-          />
+            </div>
+          </RouteSurfaceHeader>
           {placeholder ? null : <WaitingCards waiting={waiting} onOpen={onOpen} />}
         </div>
         <div className="thread-pane__chat">
