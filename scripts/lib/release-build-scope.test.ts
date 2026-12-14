@@ -9,7 +9,7 @@ const packageTargets = (scope: ReturnType<typeof resolveReleaseBuildScope>) =>
 describe("release build scope", () => {
   it("publishes only the complete platform set", () => {
     const release = resolveReleaseBuildScope("all", true);
-    expect(packageTargets(release)).toEqual(["mac-arm64", "linux-x64", "linux-arm64", "win-x64"]);
+    expect(packageTargets(release)).toEqual(["mac-arm64", "linux-x64", "linux-arm64"]);
     expect(release).toMatchObject({ package_mac: true, package_non_mac: true, build_server: true });
     for (const { id } of releasePlatforms)
       expect(() => resolveReleaseBuildScope(id, true)).toThrow("Publication requires");
@@ -32,7 +32,6 @@ describe("release build scope", () => {
       "synara-mac-arm64": "arm64",
       "ubuntu-24.04": "x64",
       "ubuntu-24.04-arm": "arm64",
-      "windows-2022": "x64",
     };
     for (const entry of releasePlatforms)
       expect(runnerArch[entry.runner], entry.id).toBe(entry.arch);
@@ -40,11 +39,11 @@ describe("release build scope", () => {
 
   it("qualifies every supported Remote platform and no others", () => {
     const remote = resolveReleaseBuildScope("all", true, "remote");
-    expect(packageTargets(remote)).toEqual(["mac-arm64", "linux-x64", "win-x64"]);
+    expect(packageTargets(remote)).toEqual(["mac-arm64", "linux-x64"]);
     expect(remote.build_server).toBe(false);
     for (const platform of ["linux-arm64"])
       expect(() => resolveReleaseBuildScope(platform, false, "remote")).toThrow(
-        "mac-arm64, linux-x64 and win-x64",
+        "mac-arm64 and linux-x64",
       );
   });
 
@@ -52,7 +51,6 @@ describe("release build scope", () => {
     expect(packageTargets(resolveReleaseBuildScope("all", false, "production", "bridge"))).toEqual([
       "mac-arm64",
       "linux-x64",
-      "win-x64",
     ]);
     expect(() => resolveReleaseBuildScope("linux-arm64", false, "production", "bridge")).toThrow(
       "not part of the pinned compatibility lane",
@@ -80,8 +78,6 @@ describe("release build scope", () => {
     };
     const pairs = (entries: ReadonlyArray<{ runner: string; arch: string }>) =>
       entries.map(({ runner, arch }) => `${runner}/${arch}`).toSorted();
-    expect(pairs(producer.jobs.prepare.strategy.matrix.include)).toEqual(
-      pairs(releasePlatforms.filter((entry) => entry.platform !== "win")),
-    );
+    expect(pairs(producer.jobs.prepare.strategy.matrix.include)).toEqual(pairs(releasePlatforms));
   });
 });

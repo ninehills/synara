@@ -27,14 +27,6 @@ export const releasePlatforms = [
     target: "AppImage",
     arch: "arm64",
   },
-  {
-    id: "win-x64",
-    label: "Windows x64",
-    runner: "windows-2022",
-    platform: "win",
-    target: "nsis",
-    arch: "x64",
-  },
 ] as const;
 
 export function resolveReleaseBuildScope(
@@ -48,8 +40,8 @@ export function resolveReleaseBuildScope(
     throw new Error(`Unknown build platform: ${platform}`);
   if (lane === "bridge" && platform === "linux-arm64")
     throw new Error("Linux arm64 is not part of the pinned compatibility lane.");
-  if (flavor === "remote" && !["all", "mac-arm64", "linux-x64", "win-x64"].includes(platform))
-    throw new Error("Synara Remote supports mac-arm64, linux-x64 and win-x64.");
+  if (flavor === "remote" && !["all", "mac-arm64", "linux-x64"].includes(platform))
+    throw new Error("Synara Remote supports mac-arm64 and linux-x64.");
   if (publish && platform !== "all") throw new Error("Publication requires all platforms.");
   const selected = releasePlatforms.filter(
     (entry) =>

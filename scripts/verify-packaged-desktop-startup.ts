@@ -454,11 +454,36 @@ async function terminateProcessTree(child: ChildProcess): Promise<void> {
   await waitForExit(child, 2_000);
 }
 
-export function isMacHeadlessBackgroundSession(): boolean {
-  if (process.platform !== "darwin") return false;
-  const result = spawnSync("launchctl", ["managername"], { encoding: "utf8" });
-  const manager = result.stdout?.trim();
-  return result.status === 0 && Boolean(manager) && manager !== "Aqua";
+export function isMacHeadlessBackgroundSession(
+  probe: {
+    platform?: NodeJS.Platform;
+    managerName?: () => string | null;
+    consoleUid?: () => number | null;
+    currentUid?: () => number | null;
+  } = {},
+): boolean {
+  const platform = probe.platform ?? process.platform;
+  if (platform !== "darwin") return false;
+  const manager = probe.managerName
+    ? probe.managerName()
+    : (() => {
+        const result = spawnSync("launchctl", ["managername"], { encoding: "utf8" });
+        return result.status === 0 ? result.stdout?.trim() || null : null;
+      })();
+  if (manager && manager !== "Aqua") return true;
+  // A Fast User Switching background session reports Aqua but does not own
+  // /dev/console, so WindowServer blocks Electron GUI startup.
+  const currentUid = probe.currentUid ? probe.currentUid() : (process.getuid?.() ?? null);
+  const consoleUid = probe.consoleUid
+    ? probe.consoleUid()
+    : (() => {
+        try {
+          return statSync("/dev/console").uid;
+        } catch {
+          return null;
+        }
+      })();
+  return currentUid !== null && consoleUid !== null && consoleUid !== currentUid;
 }
 
 export function hasHeadlessMacStartupProof(logDirectory: string): boolean {
@@ -566,7 +591,7 @@ export async function verifyPackagedDesktopStartup(
     const headlessMac = options.platform === "mac" && isMacHeadlessBackgroundSession();
     if (headlessMac) {
       console.log(
-        "macOS runner is in a non-Aqua background session; accepting early-bootstrap and embedded server startup proof.",
+        "macOS runner does not own an active GUI console; accepting early-bootstrap and embedded server startup proof.",
       );
     }
     let passed = false;

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   createPackagedDesktopSmokeEnvironment,
   hasHeadlessMacStartupProof,
+  isMacHeadlessBackgroundSession,
   parsePackagedDesktopStartupArgs,
   readPackagedStartupLogTails,
   verifyPackagedRuntimeDependencies,
@@ -46,6 +47,41 @@ describe("packaged desktop startup verification", () => {
       "Migrations ran successfully\nSynara running { port: 57530 }\n",
     );
     expect(hasHeadlessMacStartupProof(root)).toBe(true);
+  });
+
+  it("detects non-Aqua and inactive-console macOS runner sessions", () => {
+    expect(
+      isMacHeadlessBackgroundSession({
+        platform: "darwin",
+        managerName: () => "Background",
+        consoleUid: () => 501,
+        currentUid: () => 501,
+      }),
+    ).toBe(true);
+    expect(
+      isMacHeadlessBackgroundSession({
+        platform: "darwin",
+        managerName: () => "Aqua",
+        consoleUid: () => 501,
+        currentUid: () => 502,
+      }),
+    ).toBe(true);
+    expect(
+      isMacHeadlessBackgroundSession({
+        platform: "darwin",
+        managerName: () => "Aqua",
+        consoleUid: () => 501,
+        currentUid: () => 501,
+      }),
+    ).toBe(false);
+    expect(
+      isMacHeadlessBackgroundSession({
+        platform: "linux",
+        managerName: () => "Background",
+        consoleUid: () => 501,
+        currentUid: () => 502,
+      }),
+    ).toBe(false);
   });
 
   it("parses a bounded native payload request", () => {
