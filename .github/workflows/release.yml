@@ -620,6 +620,7 @@ jobs:
         include:
           - { platform: linux, arch: x64, runner: ubuntu-24.04 }
           - { platform: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { platform: darwin, arch: x64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
@@ -734,8 +735,8 @@ jobs:
           merge-multiple: true
           path: release-assets
 
-      # Linux runtimes come from build_ssh_runtime, darwin-arm64 from its
-      # packaging leg; a missing or altered one fails publication.
+      # Linux and darwin-x64 runtimes come from build_ssh_runtime, darwin-arm64
+      # from its packaging leg; a missing or altered one fails publication.
       - name: Verify SSH runtimes
         if: needs.preflight.outputs.build_server == 'true'
         working-directory: release-assets
@@ -743,10 +744,12 @@ jobs:
           VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
-          for target in linux-x64 linux-arm64 darwin-arm64; do
-            runtime="synara-ssh-runtime-${VERSION}-${target}.tar.gz"
-            test -s "$runtime"
-            sha256sum --check --strict "$runtime.sha256"
+          for platform in linux darwin; do
+            for arch in x64 arm64; do
+              runtime="synara-ssh-runtime-${VERSION}-${platform}-${arch}.tar.gz"
+              test -s "$runtime"
+              sha256sum --check --strict "$runtime.sha256"
+            done
           done
 
       - name: Wait for qualified desktop assets

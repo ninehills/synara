@@ -550,7 +550,7 @@ async function verifyReleaseWorkflowSafety(): Promise<void> {
   ).strategy.matrix.include
     .map((leg) => `${leg.platform}-${leg.arch}`)
     .toSorted();
-  if (JSON.stringify(sshJobTargets) !== JSON.stringify(["linux-arm64", "linux-x64"]))
+  if (JSON.stringify(sshJobTargets) !== JSON.stringify(["darwin-x64", "linux-arm64", "linux-x64"]))
     throw new Error("Every SSH runtime outside the arm64 macOS leg needs a build_ssh_runtime leg.");
 
   // Without `needs` on their producers, packaging waits for this attempt's

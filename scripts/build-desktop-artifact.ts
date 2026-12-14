@@ -896,7 +896,10 @@ const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     platform,
     target,
     signed,
-    adHocSign: artifactIdentity.identity.usesScriptedUpdates && !signed,
+    // Seal unsigned macOS bundles with an ad-hoc signature so Info.plist and
+    // nested resources pass `codesign --verify --deep --strict` without a
+    // Developer ID certificate.
+    adHocSign: platform === "mac" && !signed,
     flavor,
     ...(windowsAzureSignOptions ? { windowsAzureSignOptions } : {}),
   } as const;
@@ -1570,7 +1573,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
             signed: options.signed,
             verbose: options.verbose,
             requireUpdateManifest: !artifactIdentity.identity.usesScriptedUpdates && hasUpdaterFeed,
-            ...(artifactIdentity.identity.usesScriptedUpdates
+            ...(!options.signed || artifactIdentity.identity.usesScriptedUpdates
               ? { expectedBundleIdentifier: artifactIdentity.identity.bundleId }
               : {}),
           }),
