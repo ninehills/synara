@@ -14,6 +14,7 @@ const known = new Set([
   "--source-tag",
   "--lockfile-sha256",
   "--publication",
+  "--allow-unsigned-mac-publication",
   "--allow-unsigned-windows-publication",
   "--expected-mac-team-id",
   "--expected-windows-publisher",
@@ -57,6 +58,9 @@ await verifyReleaseArtifactCheckpoint({
   sourceTag: values.get("--source-tag") || null,
   lockfileSha256: required("--lockfile-sha256"),
   publication: boolean("--publication"),
+  allowUnsignedMacPublication: values.has("--allow-unsigned-mac-publication")
+    ? boolean("--allow-unsigned-mac-publication")
+    : false,
   allowUnsignedWindowsPublication: boolean("--allow-unsigned-windows-publication"),
   ...(values.get("--expected-mac-team-id")
     ? { expectedMacTeamId: values.get("--expected-mac-team-id")! }

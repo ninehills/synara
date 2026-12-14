@@ -38,6 +38,10 @@ on:
       lockfile_sha256:
         required: true
         type: string
+      allow_unsigned_mac_publication:
+        required: false
+        default: false
+        type: boolean
       allow_unsigned_windows_publication:
         required: true
         type: boolean
@@ -174,6 +178,7 @@ jobs:
           SOURCE_TAG: ${{ inputs.source_tag }}
           LOCKFILE_SHA256: ${{ inputs.lockfile_sha256 }}
           PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          ALLOW_UNSIGNED_MAC_PUBLICATION: ${{ inputs.allow_unsigned_mac_publication }}
           ALLOW_UNSIGNED_WINDOWS_PUBLICATION: ${{ inputs.allow_unsigned_windows_publication }}
           EXPECTED_MAC_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           EXPECTED_WINDOWS_PUBLISHER: ${{ secrets.AZURE_TRUSTED_SIGNING_PUBLISHER_NAME }}
@@ -190,6 +195,7 @@ jobs:
             --source-tag "$SOURCE_TAG" \
             --lockfile-sha256 "$LOCKFILE_SHA256" \
             --publication "$PUBLISH_RELEASE" \
+            --allow-unsigned-mac-publication "$ALLOW_UNSIGNED_MAC_PUBLICATION" \
             --allow-unsigned-windows-publication "$ALLOW_UNSIGNED_WINDOWS_PUBLICATION" \
             --expected-mac-team-id "$EXPECTED_MAC_TEAM_ID" \
             --expected-windows-publisher "$EXPECTED_WINDOWS_PUBLISHER" \
@@ -358,6 +364,7 @@ jobs:
           AZURE_TRUSTED_SIGNING_PUBLISHER_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_PUBLISHER_NAME }}
           AZURE_TRUSTED_SIGNING_SUBJECT_DN: ${{ secrets.AZURE_TRUSTED_SIGNING_SUBJECT_DN }}
           SYNARA_PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          ALLOW_UNSIGNED_MAC_PUBLICATION: ${{ inputs.allow_unsigned_mac_publication }}
           ALLOW_UNSIGNED_WINDOWS_PUBLICATION: ${{ inputs.allow_unsigned_windows_publication }}
           SOURCE_COMMIT: ${{ inputs.source_commit }}
           SOURCE_TAG: ${{ inputs.source_tag }}
@@ -409,11 +416,11 @@ jobs:
               echo "macOS signing enabled."
               signed=true
               args+=(--signed)
-            elif [[ "$SYNARA_PUBLISH_RELEASE" == "true" ]]; then
+            elif [[ "$SYNARA_PUBLISH_RELEASE" == "true" && "$ALLOW_UNSIGNED_MAC_PUBLICATION" != "true" ]]; then
               echo "Publishing macOS artifacts requires every signing and notarization secret."
               exit 1
             else
-              echo "Build-only macOS artifact will be unsigned because publication is disabled."
+              echo "macOS artifact will be unsigned."
             fi
           elif [[ "${{ inputs.platform }}" == "win" ]]; then
             if has_all \
@@ -482,6 +489,7 @@ jobs:
           LOCKFILE_SHA256: ${{ inputs.lockfile_sha256 }}
           PUBLISH_RELEASE: ${{ inputs.publish_release }}
           SIGNED_ARTIFACT: ${{ steps.build_artifact.outputs.signed }}
+          ALLOW_UNSIGNED_MAC_PUBLICATION: ${{ inputs.allow_unsigned_mac_publication }}
           ALLOW_UNSIGNED_WINDOWS_PUBLICATION: ${{ inputs.allow_unsigned_windows_publication }}
         run: |
           node scripts/write-release-artifact-provenance.ts \
@@ -495,6 +503,7 @@ jobs:
             --lockfile-sha256 "$LOCKFILE_SHA256" \
             --publication "$PUBLISH_RELEASE" \
             --signed "$SIGNED_ARTIFACT" \
+            --allow-unsigned-mac-publication "$ALLOW_UNSIGNED_MAC_PUBLICATION" \
             --allow-unsigned-windows-publication "$ALLOW_UNSIGNED_WINDOWS_PUBLICATION" \
             --expected-mac-team-id "$EXPECTED_MAC_TEAM_ID" \
             --expected-windows-publisher "$EXPECTED_WINDOWS_PUBLISHER" \
@@ -580,6 +589,7 @@ jobs:
           SOURCE_TAG: ${{ inputs.source_tag }}
           LOCKFILE_SHA256: ${{ inputs.lockfile_sha256 }}
           PUBLISH_RELEASE: ${{ inputs.publish_release }}
+          ALLOW_UNSIGNED_MAC_PUBLICATION: ${{ inputs.allow_unsigned_mac_publication }}
           ALLOW_UNSIGNED_WINDOWS_PUBLICATION: ${{ inputs.allow_unsigned_windows_publication }}
           EXPECTED_MAC_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           EXPECTED_WINDOWS_PUBLISHER: ${{ secrets.AZURE_TRUSTED_SIGNING_PUBLISHER_NAME }}
@@ -596,6 +606,7 @@ jobs:
             --source-tag "$SOURCE_TAG" \
             --lockfile-sha256 "$LOCKFILE_SHA256" \
             --publication "$PUBLISH_RELEASE" \
+            --allow-unsigned-mac-publication "$ALLOW_UNSIGNED_MAC_PUBLICATION" \
             --allow-unsigned-windows-publication "$ALLOW_UNSIGNED_WINDOWS_PUBLICATION" \
             --expected-mac-team-id "$EXPECTED_MAC_TEAM_ID" \
             --expected-windows-publisher "$EXPECTED_WINDOWS_PUBLISHER" \

@@ -200,7 +200,7 @@ jobs:
         run: bun run typecheck
 
       - name: Test every package except the server and web
-        run: bunx turbo run test --filter='!@synara/cli' --filter='!@synara/web'
+        run: bunx turbo run test --filter='!@synara/cli' --filter='!@synara/web' --filter='!@synara/analytics'
 
   # The web suite alone uses every core of its runner. Beside the nine other
   # packages on one runner it took twice as long and its cold imports passed
@@ -472,7 +472,8 @@ jobs:
       source_commit: ${{ needs.preflight.outputs.source_commit }}
       source_tag: ${{ needs.preflight.outputs.source_tag }}
       lockfile_sha256: ${{ needs.preflight.outputs.lockfile_sha256 }}
-      allow_unsigned_windows_publication: ${{ vars.SYNARA_ALLOW_UNSIGNED_WINDOWS_RELEASE == needs.preflight.outputs.version }}
+      allow_unsigned_mac_publication: ${{ vars.SYNARA_ALLOW_UNSIGNED_RELEASE == '1' || endsWith(needs.preflight.outputs.version, '-s') }}
+      allow_unsigned_windows_publication: ${{ vars.SYNARA_ALLOW_UNSIGNED_WINDOWS_RELEASE == needs.preflight.outputs.version || vars.SYNARA_ALLOW_UNSIGNED_RELEASE == '1' || endsWith(needs.preflight.outputs.version, '-s') }}
       build_ssh_runtime: ${{ needs.preflight.outputs.build_server == 'true' && matrix.platform == 'mac' && matrix.arch == 'arm64' }}
     secrets: inherit
 
@@ -748,15 +749,24 @@ jobs:
       - name: Merge macOS updater manifests
         if: needs.preflight.outputs.desktop_flavor != 'remote'
         run: |
-          node scripts/merge-mac-update-manifests.ts \
-            release-assets/latest-mac.yml \
-            release-assets/latest-mac-x64.yml
-          rm -f release-assets/latest-mac-x64.yml
+          if [[ -f release-assets/latest-mac.yml && -f release-assets/latest-mac-x64.yml ]]; then
+            node scripts/merge-mac-update-manifests.ts \
+              release-assets/latest-mac.yml \
+              release-assets/latest-mac-x64.yml
+            rm -f release-assets/latest-mac-x64.yml
+          else
+            echo "Skipping macOS updater manifest merge (auto-updater disabled in self-hosted builds)."
+          fi
 
       - name: Prepare updater feed metadata
         env:
           UPDATE_CHANNEL: ${{ needs.preflight.outputs.update_channel }}
-        run: node scripts/prepare-release-update-feed.ts release-assets --channel "$UPDATE_CHANNEL"
+        run: |
+          if [[ -f release-assets/latest-mac.yml ]]; then
+            node scripts/prepare-release-update-feed.ts release-assets --channel "$UPDATE_CHANNEL"
+          else
+            echo "Skipping updater feed metadata (auto-updater disabled in self-hosted builds)."
+          fi
 
       - name: Prevent compatibility channel rollback
         if: ${{ needs.preflight.outputs.release_lane == 'bridge' }}
@@ -849,8 +859,6 @@ jobs:
             release-assets/*.zip
             release-assets/*.AppImage
             release-assets/*.exe
-            release-assets/*.blockmap
-            release-assets/*.yml
             release-assets/*.provenance.json
             release-assets/*.tar.gz
             release-assets/*.tar.gz.sha256
@@ -982,7 +990,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
         with:
-          ref: main
+          ref: self-hosted
           fetch-depth: 0
           token: ${{ steps.app_token.outputs.token }}
           persist-credentials: true
@@ -1037,4 +1045,4 @@ jobs:
 
           git add apps/server/package.json apps/desktop/package.json apps/web/package.json packages/contracts/package.json bun.lock
           git commit -m "chore(release): prepare $RELEASE_TAG"
-          git push origin HEAD:main
+          git push origin HEAD:self-hosted

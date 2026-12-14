@@ -1556,6 +1556,9 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
   }
 
   if (options.platform === "mac") {
+    const hasUpdaterFeed =
+      Array.isArray(resolvedBuildConfig.buildConfig.publish) &&
+      resolvedBuildConfig.buildConfig.publish.length > 0;
     const updateZip = timedBuildStage(
       "update-zip",
       // Wait for archive subprocesses and extraction cleanup before the
@@ -1566,7 +1569,7 @@ const buildDesktopArtifact = Effect.fn("buildDesktopArtifact")(function* (
             stageDistDir,
             signed: options.signed,
             verbose: options.verbose,
-            requireUpdateManifest: !artifactIdentity.identity.usesScriptedUpdates,
+            requireUpdateManifest: !artifactIdentity.identity.usesScriptedUpdates && hasUpdaterFeed,
             ...(artifactIdentity.identity.usesScriptedUpdates
               ? { expectedBundleIdentifier: artifactIdentity.identity.bundleId }
               : {}),

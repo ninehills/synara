@@ -52,6 +52,16 @@ describe("release update policy", () => {
       bridgeTag: "v0.4.2",
       channel: "synara",
     });
+    expect(resolveReleaseUpdatePolicy("v2.2.0-s", cleanConfig)).toMatchObject({
+      version: "2.2.0-s",
+      tag: "v2.2.0-s",
+      lane: "clean",
+      isPrerelease: false,
+      makeLatest: true,
+      mirrorToStableChannel: false,
+      channel: "synara",
+      desktopFlavor: "production",
+    });
     expect(resolveReleaseUpdatePolicy("1.0.6-remote.1", cleanConfig)).toMatchObject({
       isPrerelease: true,
       makeLatest: false,

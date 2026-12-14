@@ -228,6 +228,11 @@ describe("self-hosted integration", () => {
   it("de-clouds SSH host policy, runtime URL resolution, and local entitlement", async () => {
     expect(remoteConnectionsUnavailableReason(makeTempDir("synara-ssh-state-"))).toBeUndefined();
     expect(
+      sshRuntimeReleaseUrl("2.2.0-s", "synara-ssh-runtime-2.2.0-s-linux-x64.tar.gz", undefined),
+    ).toBe(
+      "https://github.com/ninehills/synara/releases/download/v2.2.0-s/synara-ssh-runtime-2.2.0-s-linux-x64.tar.gz",
+    );
+    expect(
       sshRuntimeReleaseUrl("1.2.3", "synara-ssh-runtime-1.2.3-linux-x64.tar.gz", ""),
     ).toBeUndefined();
     expect(

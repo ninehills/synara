@@ -1,7 +1,7 @@
 name: Prepare release Cua cache
 on:
   push:
-    branches: [main]
+    branches: [self-hosted]
     paths:
       - apps/desktop/native/appsnap/*.swift
       - apps/desktop/scripts/build-appsnap-helper.mjs

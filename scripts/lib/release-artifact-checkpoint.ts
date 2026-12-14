@@ -31,6 +31,7 @@ export interface ReleaseArtifactCheckpointInput extends Pick<
   | "sourceTag"
   | "lockfileSha256"
   | "publication"
+  | "allowUnsignedMacPublication"
   | "allowUnsignedWindowsPublication"
   | "expectedMacTeamId"
   | "expectedWindowsPublisher"
@@ -123,10 +124,10 @@ function verifySigning(
     return;
   }
   const expectedStatus = input.publication ? "unsigned-explicit-release" : "unsigned-build-only";
-  if (
-    input.publication &&
-    !(input.platform === "win" && input.allowUnsignedWindowsPublication === true)
-  ) {
+  const unsignedReleaseAllowed =
+    (input.platform === "mac" && input.allowUnsignedMacPublication === true) ||
+    (input.platform === "win" && input.allowUnsignedWindowsPublication === true);
+  if (input.publication && !unsignedReleaseAllowed) {
     throw new Error("Checkpoint publication requires verified signing.");
   }
   equal("unsigned signing status", signing.status, expectedStatus);
@@ -212,7 +213,8 @@ export async function verifyReleaseArtifactCheckpoint(
     equal(`${fileName} size`, regularFile(path), artifact.size);
     equal(`${fileName} checksum`, await hashFile(path), artifact.sha256);
   }
-  for (const required of [...payloads, updaterName]) {
+  const requiredAssets = input.version.endsWith("-s") ? payloads : [...payloads, updaterName];
+  for (const required of requiredAssets) {
     if (!expectedFiles.has(required))
       throw new Error(`Checkpoint is missing required asset ${required}.`);
   }

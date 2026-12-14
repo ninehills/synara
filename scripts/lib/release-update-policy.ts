@@ -119,12 +119,15 @@ export function resolveReleaseUpdatePolicy(
 
   // Isolated prereleases resolve their package and updater channel together.
   const prereleaseFlavor = requested.prereleaseId === "remote" ? "remote" : undefined;
+  // Self-hosted builds append `-s` to the upstream version and publish as normal Latest releases.
+  const isSelfHostedRelease = requested.prereleaseId === "s" && version.endsWith("-s");
+  const isPrerelease = requested.isPrerelease && !isSelfHostedRelease;
 
   return {
     version,
     tag: `v${version}`,
-    isPrerelease: requested.isPrerelease,
-    makeLatest: normalizedConfig.lane === "clean" && !requested.isPrerelease,
+    isPrerelease,
+    makeLatest: normalizedConfig.lane === "clean" && !isPrerelease,
     mirrorToStableChannel: false,
     lane: normalizedConfig.lane,
     bridgeTag: `v${normalizedConfig.bridgeVersion}`,

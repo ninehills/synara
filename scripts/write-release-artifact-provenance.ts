@@ -19,6 +19,7 @@ interface CliOptions {
   readonly lockfileSha256: string;
   readonly publication: boolean;
   readonly signed: boolean;
+  readonly allowUnsignedMacPublication: boolean;
   readonly allowUnsignedWindowsPublication: boolean;
   readonly expectedMacTeamId?: string;
   readonly expectedWindowsPublisher?: string;
@@ -66,6 +67,7 @@ function parseArgs(argv: ReadonlyArray<string>): CliOptions {
     "--lockfile-sha256",
     "--publication",
     "--signed",
+    "--allow-unsigned-mac-publication",
     "--allow-unsigned-windows-publication",
     "--expected-mac-team-id",
     "--expected-windows-publisher",
@@ -79,6 +81,7 @@ function parseArgs(argv: ReadonlyArray<string>): CliOptions {
   const expectedMacTeamId = values.get("--expected-mac-team-id") || undefined;
   const expectedWindowsPublisher = values.get("--expected-windows-publisher") || undefined;
   const expectedWindowsSubjectDn = values.get("--expected-windows-subject-dn") || undefined;
+  const rawAllowUnsignedMac = values.get("--allow-unsigned-mac-publication");
   return {
     assetsDirectory: required("--assets-dir"),
     platform,
@@ -90,6 +93,10 @@ function parseArgs(argv: ReadonlyArray<string>): CliOptions {
     lockfileSha256: required("--lockfile-sha256"),
     publication: parseBoolean("--publication", values.get("--publication")),
     signed: parseBoolean("--signed", values.get("--signed")),
+    allowUnsignedMacPublication:
+      rawAllowUnsignedMac === undefined
+        ? false
+        : parseBoolean("--allow-unsigned-mac-publication", rawAllowUnsignedMac),
     allowUnsignedWindowsPublication: parseBoolean(
       "--allow-unsigned-windows-publication",
       values.get("--allow-unsigned-windows-publication"),

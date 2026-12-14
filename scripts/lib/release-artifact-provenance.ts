@@ -24,6 +24,7 @@ export interface ReleaseArtifactProvenanceInput {
   readonly lockfileSha256: string;
   readonly publication: boolean;
   readonly signed: boolean;
+  readonly allowUnsignedMacPublication?: boolean;
   readonly allowUnsignedWindowsPublication?: boolean;
   readonly expectedMacTeamId?: string;
   readonly expectedWindowsPublisher?: string;
@@ -398,6 +399,16 @@ function resolveSigningEvidence(
 
   if (!input.signed) {
     if (input.publication) {
+      if (input.platform === "mac" && input.allowUnsignedMacPublication === true) {
+        requireSingleArtifact(artifacts, ".dmg");
+        requireSingleArtifact(artifacts, ".zip");
+        return {
+          status: "unsigned-explicit-release",
+          scheme: "none",
+          identity: null,
+          checks: ["explicit self-hosted unsigned macOS release exception"],
+        };
+      }
       if (input.platform === "win" && input.allowUnsignedWindowsPublication === true) {
         requireSingleArtifact(artifacts, ".exe");
         return {

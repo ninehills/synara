@@ -170,7 +170,7 @@ const defaultListTags = (pattern: string): readonly string[] => {
 };
 
 type MigrationLineageFamily = "shared" | "remote";
-const releaseVersionPattern = /^\d+\.\d+\.\d+(?:-(beta|remote)\.\d+)?$/u;
+const releaseVersionPattern = /^\d+\.\d+\.\d+(?:-s|-(beta|remote)\.\d+)?$/u;
 const remoteReleaseTagPattern = /^v\d+\.\d+\.\d+-remote\.\d+$/u;
 
 /** Package metadata selects the database family; environment overrides cannot weaken the guard. */
