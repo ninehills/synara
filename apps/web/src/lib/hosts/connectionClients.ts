@@ -12,6 +12,7 @@ import { WsTransport, rawSocketUrl } from "../../wsTransport";
 import { readActiveHost } from "./activeHost";
 import { readWorkspaceFrame } from "./workspaceFrame";
 import { initializeExecutionContext } from "./executionContext";
+import { isWorkspaceAccountCompatible } from "./workspaceSessions";
 
 let clients: { controller: WsTransport; execution: WsTransport } | undefined;
 let generationChanged: (() => void) | undefined;
@@ -134,13 +135,7 @@ export async function bootstrapExecutionContext(): Promise<void> {
           throw error;
         }
         lifetime.signal.throwIfAborted();
-        if (
-          account.state !== "signed-in" ||
-          account.me.id !== selectedScope.userId ||
-          account.me.organization.id !== selectedScope.organizationId ||
-          account.accountAuthority !== selectedScope.accountAuthority
-        )
-          throw error;
+        if (!isWorkspaceAccountCompatible(selected.hostId, selectedScope, account)) throw error;
         if (attemptedRecoveryVersion !== recoveryVersion) continue;
         await new Promise<void>((resolve, reject) => {
           const aborted = () => {

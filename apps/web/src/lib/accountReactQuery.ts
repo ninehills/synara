@@ -1,4 +1,8 @@
-import { readWorkspaceSessions, reconcileWorkspaceAccount } from "./hosts/workspaceSessions";
+import {
+  isWorkspaceAccountCompatible,
+  readWorkspaceSessions,
+  reconcileWorkspaceAccount,
+} from "./hosts/workspaceSessions";
 import {
   controlAccountScope,
   accountStatusScope,
@@ -177,13 +181,11 @@ export function watchAccountIdentityChanges(queryClient: QueryClient): () => voi
     if (nextScope === knownScope) return;
     knownScope = nextScope;
     removeAccountScopedQueries(queryClient);
-    const remote = readExecutionContext()?.remote;
+    const executionContext = readExecutionContext();
+    const remote = executionContext?.remote;
     if (
       remote &&
-      (status.state !== "signed-in" ||
-        status.me.id !== remote.userId ||
-        status.me.organization.id !== remote.organizationId ||
-        status.accountAuthority !== remote.accountAuthority)
+      !isWorkspaceAccountCompatible(executionContext.remoteHostId ?? "", remote, status)
     ) {
       try {
         deactivateHost();

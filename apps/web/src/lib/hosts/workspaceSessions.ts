@@ -124,6 +124,20 @@ function retryFailedFrameAutomatically(session: WorkspaceSession): void {
   resumeWorkspaceSession(session);
 }
 
+/** SSH-managed hosts are authorized locally by the controller without cloud sign-in. */
+export function isWorkspaceAccountCompatible(
+  hostId: string,
+  scope: RemoteExecutionScope,
+  status: AccountStatus,
+): boolean {
+  if (status.state !== "signed-in") return hostId.startsWith("ssh:");
+  return (
+    status.me.id === scope.userId &&
+    status.me.organization.id === scope.organizationId &&
+    status.accountAuthority === scope.accountAuthority
+  );
+}
+
 /** Recover verified backend connections when a new window has no saved workspace frames. */
 export function restoreConnectedWorkspaces(
   response: ListHostConnectionsResponse,
@@ -134,7 +148,6 @@ export function restoreConnectedWorkspaces(
     !context ||
     context.remote ||
     !context.controller.capabilities.remoteConnections ||
-    status.state !== "signed-in" ||
     accountStatusScope(status) !== controlAccountScope()
   )
     return;
@@ -151,9 +164,7 @@ export function restoreConnectedWorkspaces(
     if (!host) continue;
     const scope = host.executionScope;
     if (
-      scope.userId !== status.me.id ||
-      scope.organizationId !== status.me.organization.id ||
-      scope.accountAuthority !== status.accountAuthority ||
+      !isWorkspaceAccountCompatible(host.hostId, scope, status) ||
       !response.pairedHosts?.some(
         (pair) => pair.hostId === host.hostId && pair.environmentId === scope.environmentId,
       )
@@ -278,12 +289,7 @@ export function reconcileWorkspaceAccount(status: AccountStatus): void {
   if (readExecutionContext()?.remote) return;
   for (const session of sessions) {
     const scope = session.host.executionScope;
-    if (
-      status.state !== "signed-in" ||
-      status.me.id !== scope.userId ||
-      status.me.organization.id !== scope.organizationId ||
-      status.accountAuthority !== scope.accountAuthority
-    ) {
+    if (!isWorkspaceAccountCompatible(session.host.hostId, scope, status)) {
       try {
         session.navigation?.recover();
       } catch {

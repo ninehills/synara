@@ -327,6 +327,58 @@ describe("workspace ownership", () => {
     api.reconcileWorkspaceAccount({ state: "signed-out" } as AccountStatus);
     expect(api.readWorkspaceSessions()).toEqual([]);
   });
+
+  it("keeps and restores paired SSH workspaces while signed out in self-hosted mode", async () => {
+    const api = await registry();
+    const signedOut = { state: "signed-out" } as AccountStatus;
+    (await import("./controlQueryScope")).adoptControlAccountScope(signedOut);
+    const sshHost = {
+      ...host("los02"),
+      hostId: "ssh:los02",
+      hostName: "los02-ts",
+      wsPath: "/ws/remote/ssh%3Alos02",
+      executionScope: {
+        ...host("los02").executionScope,
+        accountAuthority: "local",
+        userId: "local",
+        organizationId: "local",
+      },
+    };
+    api.addWorkspaceSession(sshHost);
+    api.addWorkspaceSession(host("cloud-only"));
+
+    api.reconcileWorkspaceAccount(signedOut);
+    expect(api.readWorkspaceSessions().map((session) => session.host.hostId)).toEqual([
+      "ssh:los02",
+    ]);
+
+    api.removeWorkspaceSession("ssh:los02");
+    expect(api.readWorkspaceSessions()).toEqual([]);
+
+    api.restoreConnectedWorkspaces(
+      {
+        connections: [
+          {
+            ...sshHost,
+            transport: "ssh",
+            startedAt: "2026-04-01T00:00:00Z",
+            credentialExpiresAt: "2026-04-01T01:00:00Z",
+            state: "idle",
+            environmentId: "los02",
+          },
+          ...connections("cloud-only").connections,
+        ],
+        pairedHosts: [
+          { hostId: "ssh:los02", environmentId: "los02" },
+          { hostId: "host-cloud-only", environmentId: "cloud-only" },
+        ],
+      },
+      signedOut,
+    );
+    expect(api.readWorkspaceSessions().map((session) => session.host.hostId)).toEqual([
+      "ssh:los02",
+    ]);
+  });
 });
 
 const navigation = () => ({
