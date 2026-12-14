@@ -13,14 +13,26 @@ import type { ServerConfigShape } from "../config";
 import type { RemoteAccountBinding } from "../persistence/Services/RemoteHostTrust";
 import { isLoopbackHost } from "../startupAccess";
 
-export function sshControllerEnabled(config: Pick<ServerConfigShape, "host" | "publicUrl">) {
+export function localSshAccountBinding(controllerEnvironmentId: string): RemoteAccountBinding {
+  return {
+    controllerEnvironmentId,
+    accountAuthority: "local",
+    userId: "local",
+    organizationId: "local",
+  };
+}
+
+export function sshControllerEnabled(
+  config: Pick<ServerConfigShape, "host" | "publicUrl"> & {
+    readonly mode?: ServerConfigShape["mode"];
+  },
+) {
   return (
     isServerBetaFeatureEnabled(SSH_HOSTS_BETA_FEATURE) &&
     SERVER_DESKTOP_FLAVOR !== "unknown" &&
     // Remote releases do not build the server tarball, so they publish no SSH runtime.
     SERVER_DESKTOP_FLAVOR !== "remote" &&
-    isLoopbackHost(config.host) &&
-    config.publicUrl === undefined
+    (config.mode === "desktop" || (isLoopbackHost(config.host) && config.publicUrl === undefined))
   );
 }
 

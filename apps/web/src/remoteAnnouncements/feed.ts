@@ -1,9 +1,5 @@
 import { compareVersions } from "~/whatsNew/logic";
 
-// A public, operator-controlled file. No account credentials or app data are sent.
-export const ANNOUNCEMENT_FEED_URL =
-  "https://raw.githubusercontent.com/Emanuele-web04/synara/main/announcements/desktop.json";
-const MAX_FEED_BYTES = 16_384;
 const MAX_NOTICES = 20;
 const VERSION = /^\d+\.\d+\.\d+$/;
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -51,14 +47,7 @@ function parseAnnouncement(value: unknown): RemoteAnnouncement | null {
     return null;
   try {
     const link = new URL(url);
-    if (
-      link.protocol !== "https:" ||
-      !["trysynara.com", "www.trysynara.com"].includes(link.hostname) ||
-      link.port ||
-      link.username ||
-      link.password
-    )
-      return null;
+    if (link.protocol !== "https:" || link.port || link.username || link.password) return null;
   } catch {
     return null;
   }
@@ -113,30 +102,6 @@ export function selectRemoteAnnouncement(
   return null;
 }
 
-export async function fetchRemoteAnnouncementFeed(signal: AbortSignal): Promise<unknown> {
-  const response = await fetch(ANNOUNCEMENT_FEED_URL, {
-    signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-    cache: "no-store",
-    redirect: "error",
-  });
-  if (!response.ok || !response.body) throw new Error("Announcement feed unavailable");
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let length = 0;
-  let text = "";
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > MAX_FEED_BYTES) throw new Error("Announcement feed too large");
-      text += decoder.decode(value, { stream: true });
-    }
-    text += decoder.decode();
-    return JSON.parse(text) as unknown;
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
+export async function fetchRemoteAnnouncementFeed(_signal: AbortSignal): Promise<unknown> {
+  return { schemaVersion: 1, announcements: [] };
 }

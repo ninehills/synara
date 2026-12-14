@@ -590,8 +590,11 @@ const MAX_STREAM_OVERFLOW_RETRIES = 8;
 // `server.getConfig` round trip. It only needs to cover boot.
 const SERVER_CONFIG_BOOT_SNAPSHOT_MAX_AGE_MS = 10_000;
 
+const FOREGROUND_PING_PROBE_TIMEOUT_MS = 2_500;
+
 interface ProtocolLayerHooks {
   readonly onProtocolFailure?: (error: unknown) => void;
+  readonly onProbeReady?: (probe: (timeoutMs: number) => Promise<boolean>) => void;
   readonly openTimeoutMs?: number;
 }
 
@@ -611,12 +614,50 @@ function makeProtocolLayer(url: string, hooks?: ProtocolLayerHooks) {
         const write = yield* socket.writer;
         let currentError: RpcClientError.RpcClientError | undefined;
         let lastServerFrameAt: number | undefined;
+        const inboundFrameWaiters = new Set<() => void>();
+        const resolveInboundFrameWaiters = () => {
+          if (inboundFrameWaiters.size === 0) return;
+          for (const resolve of inboundFrameWaiters) {
+            resolve();
+          }
+          inboundFrameWaiters.clear();
+        };
         const reportFailure = (error: RpcClientError.RpcClientError) => {
           if (currentError) return Effect.void;
           currentError = error;
           hooks?.onProtocolFailure?.(error);
           return writeResponse({ _tag: "ClientProtocolError", error });
         };
+
+        hooks?.onProbeReady?.((timeoutMs: number) => {
+          if (currentError) return Promise.resolve(false);
+          const encoded = parser.encode({ _tag: "Ping" });
+          if (encoded === undefined) return Promise.resolve(true);
+          return new Promise<boolean>((resolve) => {
+            let settled = false;
+            const onFrame = () => {
+              if (settled) return;
+              settled = true;
+              globalThis.clearTimeout(timer);
+              inboundFrameWaiters.delete(onFrame);
+              resolve(true);
+            };
+            const timer = globalThis.setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              inboundFrameWaiters.delete(onFrame);
+              resolve(false);
+            }, timeoutMs);
+            inboundFrameWaiters.add(onFrame);
+            void Effect.runPromise(write(encoded)).catch(() => {
+              if (settled) return;
+              settled = true;
+              globalThis.clearTimeout(timer);
+              inboundFrameWaiters.delete(onFrame);
+              resolve(false);
+            });
+          });
+        });
 
         // Reuse Effect's socket, serialization and RPC buffering/acknowledgement
         // machinery. Its default protocol pinger replaces an open connection
@@ -628,6 +669,7 @@ function makeProtocolLayer(url: string, hooks?: ProtocolLayerHooks) {
           .runRaw(
             (message) => {
               lastServerFrameAt = performance.now();
+              resolveInboundFrameWaiters();
               try {
                 const responses = parser.decode(message) as Array<
                   Parameters<Parameters<RpcClient.Protocol["Service"]["run"]>[0]>[0]
@@ -1316,6 +1358,8 @@ export class WsTransport {
   private reconnectPromise: Promise<RpcClientInstance> | null = null;
   private reconnectFailures = 0;
   private remoteRetryNotBefore = 0;
+  private probeOpenSocket: ((timeoutMs: number) => Promise<boolean>) | null = null;
+  private foregroundProbeInFlight = false;
   private readonly backendReady: Promise<void> | null;
   private backendStarting = false;
   private remoteRecoveryVersion = 0;
@@ -1407,19 +1451,55 @@ export class WsTransport {
         this.reconnectWakeController.abort();
       }
     };
+    const probeForegroundConnection = () => {
+      if (this.disposed || this.isRecoveryTripped()) return;
+      if (this.state !== "open" || !this.probeOpenSocket || this.foregroundProbeInFlight) return;
+      const probe = this.probeOpenSocket;
+      const versionAtStart = this.sessionVersion;
+      this.foregroundProbeInFlight = true;
+      void probe(FOREGROUND_PING_PROBE_TIMEOUT_MS).then((alive) => {
+        this.foregroundProbeInFlight = false;
+        if (
+          alive ||
+          this.disposed ||
+          this.isRecoveryTripped() ||
+          this.state !== "open" ||
+          this.sessionVersion !== versionAtStart
+        ) {
+          return;
+        }
+        void this.reconnect().catch((reconnectError) => {
+          if (!this.disposed && !isTerminalConnectionFailure(reconnectError)) {
+            console.warn("WebSocket foreground reconnect failed", reconnectError);
+          }
+        });
+      });
+    };
     const onVisibilityChange = () => {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         wakeReconnect();
+        probeForegroundConnection();
       }
+    };
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      wakeReconnect();
+      probeForegroundConnection();
     };
     const hasWindowEvents =
       typeof window !== "undefined" && typeof window.addEventListener === "function";
     const hasDocumentEvents =
       typeof document !== "undefined" && typeof document.addEventListener === "function";
-    if (hasWindowEvents) window.addEventListener("online", wakeReconnect);
+    if (hasWindowEvents) {
+      window.addEventListener("online", wakeReconnect);
+      window.addEventListener("pageshow", onPageShow);
+    }
     if (hasDocumentEvents) document.addEventListener("visibilitychange", onVisibilityChange);
     this.cleanupEnvironmentListeners = () => {
-      if (hasWindowEvents) window.removeEventListener("online", wakeReconnect);
+      if (hasWindowEvents) {
+        window.removeEventListener("online", wakeReconnect);
+        window.removeEventListener("pageshow", onPageShow);
+      }
       if (hasDocumentEvents) document.removeEventListener("visibilitychange", onVisibilityChange);
     };
     // The desktop opens its window before its backend listens. Connecting
@@ -2140,6 +2220,7 @@ export class WsTransport {
       if (this.isRecoveryTripped()) throw this.trippedRecoveryError();
 
       this.currentFeatureSession = featureSession;
+      this.probeOpenSocket = null;
       const featureRuntime = ManagedRuntime.make(
         makeProtocolLayer(
           makeFeatureSocketUrl(this.explicitUrl, compatibility, {
@@ -2149,8 +2230,14 @@ export class WsTransport {
             ...(this.protocolOpenTimeoutMs !== undefined
               ? { openTimeoutMs: this.protocolOpenTimeoutMs }
               : {}),
+            onProbeReady: (probe) => {
+              if (this.sessionVersion === sessionVersion) {
+                this.probeOpenSocket = probe;
+              }
+            },
             onProtocolFailure: (error) => {
               if (this.sessionVersion === sessionVersion) {
+                this.probeOpenSocket = null;
                 this.noteProtocolFailure(featureSession, error);
               }
             },

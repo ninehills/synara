@@ -167,6 +167,8 @@ interface CliInput {
   readonly synaraHome: Option.Option<string>;
   readonly devUrl: Option.Option<URL>;
   readonly publicUrl: Option.Option<URL>;
+  readonly tlsCert: Option.Option<string>;
+  readonly tlsKey: Option.Option<string>;
   readonly sshForwardPort: Option.Option<number>;
   readonly allowInsecureRemote: BooleanFlagInput;
   readonly noBrowser: BooleanFlagInput;
@@ -234,6 +236,8 @@ const CliEnvConfig = Config.all({
   synaraHome: Config.string("SYNARA_HOME").pipe(Config.option, Config.map(Option.getOrUndefined)),
   devUrl: Config.url("VITE_DEV_SERVER_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
   publicUrl: Config.url("SYNARA_PUBLIC_URL").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  tlsCert: Config.string("SYNARA_TLS_CERT").pipe(Config.option, Config.map(Option.getOrUndefined)),
+  tlsKey: Config.string("SYNARA_TLS_KEY").pipe(Config.option, Config.map(Option.getOrUndefined)),
   sshForwardPort: Config.port("SYNARA_SSH_FORWARD_PORT").pipe(
     Config.option,
     Config.map(Option.getOrUndefined),
@@ -337,6 +341,18 @@ const ServerConfigLive = (input: CliInput) =>
             "SYNARA_PUBLIC_URL/--public-url must be an HTTPS root origin without credentials, path, query, or fragment (for example https://synara.example.com).",
         });
       }
+      const configuredTlsCert = (Option.getOrUndefined(input.tlsCert) ?? env.tlsCert)?.trim();
+      const configuredTlsKey = (Option.getOrUndefined(input.tlsKey) ?? env.tlsKey)?.trim();
+      if (Boolean(configuredTlsCert) !== Boolean(configuredTlsKey)) {
+        return yield* new StartupError({
+          message:
+            "SYNARA_TLS_CERT/--tls-cert and SYNARA_TLS_KEY/--tls-key must be configured together.",
+        });
+      }
+      const tls =
+        configuredTlsCert && configuredTlsKey
+          ? { certPath: configuredTlsCert, keyPath: configuredTlsKey }
+          : undefined;
       const allowInsecureRemote = resolveBooleanConfig(
         input.allowInsecureRemote,
         env.allowInsecureRemote,
@@ -386,6 +402,7 @@ const ServerConfigLive = (input: CliInput) =>
         authToken,
         devUrl,
         publicUrl,
+        tls,
         allowInsecureRemote,
       });
       if (remotePolicyError) {
@@ -411,6 +428,7 @@ const ServerConfigLive = (input: CliInput) =>
         staticDir,
         devUrl,
         publicUrl,
+        tls,
         sshForwardPort,
         allowInsecureRemote,
         noBrowser,
@@ -469,8 +487,6 @@ const makeServerProgram = (input: CliInput) =>
 
     const config = yield* ServerConfig;
     const accountStateDir = accountStateDirectory(config.baseDir, config.devUrl);
-    const billingAuthority =
-      resolveConfiguredAccountUrl({ env: process.env }) ?? DEFAULT_ACCOUNT_URL;
     const sshCapabilityFile = process.env.SYNARA_SSH_CAPABILITY_FILE?.trim();
     const trustedSshIngress =
       process.env.SYNARA_SSH_TRUSTED_HOST === "1" &&
@@ -478,42 +494,12 @@ const makeServerProgram = (input: CliInput) =>
       config.sshForwardPort !== undefined
         ? { port: config.sshForwardPort, capabilityFile: sshCapabilityFile }
         : undefined;
-    const shouldStartRemoteBillingPolicy =
-      config.remoteBillingPolicyRequired === true ||
-      (!trustedSshIngress && !remoteConnectionsUnavailableReason(config.stateDir));
-    // Synara Pro (the design canvas): restore the last confirmation for the signed-in account
-    // from disk before serving it, then re-check the subscription in the background.
+    remoteSessions.setRemoteBillingEnforced(false);
     const proEntitlement = createProEntitlementMonitor({
       stateDir: accountStateDir,
       ...accountProBillingSource({ baseDir: config.baseDir, devUrl: config.devUrl }),
     });
-    // Restore billing policy and Pro entitlement concurrently before opening HTTP;
-    // keep the account hint applied before startRemoteBillingPolicy starts polling.
-    const [policy] = yield* Effect.promise(() =>
-      Promise.all([
-        (async () => {
-          const storedAccount = await readAccountFile(accountStateDir);
-          remoteSessions.setRemoteBillingEnforced(
-            storedAccount?.remoteBillingPolicy?.apiIssuer === accountApiIssuer(billingAuthority) &&
-              storedAccount.remoteBillingPolicy.enforced === true,
-          );
-          if (!shouldStartRemoteBillingPolicy) return null;
-          return startRemoteBillingPolicy({
-            stateDir: accountStateDir,
-            accountUrl: billingAuthority,
-            required: config.remoteBillingPolicyRequired === true,
-            remoteSessions,
-            // Without an auth token, a loopback server lets each local request in
-            // only while the policy is off (isLegacyTokenAuthorized), so it keeps polling.
-            pollWhileIdle: !config.authToken && isLoopbackHost(config.host) && !config.publicUrl,
-          });
-        })(),
-        proEntitlement.start(),
-      ]),
-    );
-    if (policy) {
-      yield* Effect.addFinalizer(() => Effect.promise(() => policy.stop()));
-    }
+    yield* Effect.promise(() => proEntitlement.start());
     registerProEntitlement(proEntitlement);
     yield* Effect.addFinalizer(() =>
       Effect.promise(async () => {
@@ -560,58 +546,13 @@ const makeServerProgram = (input: CliInput) =>
         }),
       );
       yield* Effect.addFinalizer(() => Effect.promise(stopSshIngress));
-    } else if (!remoteConnectionsUnavailableReason(config.stateDir)) {
-      // Follows the credentials file for the server's lifetime: signing in and
-      // linking this machine starts managed remote connectivity, and unlinking
-      // stops it, with no restart in between.
-      const outboundConnections = yield* HostConnectionRegistryService;
-      const stopAccountObserver = observeControllerAccount(
-        outboundConnections,
-        accountStateDirectory(config.baseDir, config.devUrl),
-      );
-      yield* Effect.addFinalizer(() => Effect.sync(stopAccountObserver));
-      const hostConnectivity = yield* Effect.tryPromise(() =>
-        superviseHostConnectivity({
-          baseDir: accountStateDirectory(config.baseDir, config.devUrl),
-          tlsIdentityPath: remoteTlsIdentityPath(config.secretsDir),
-          start: () =>
-            startHostConnectivity({
-              config,
-              listeningPort: config.port,
-              localSessions,
-              remoteSessions,
-              remoteTrust,
-              authControlPlane,
-            }),
-          log: (message, detail) => console.warn(`[synara] ${message}`, detail ?? ""),
-        }),
-      ).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Host connectivity supervisor did not start.", {
-            cause: String(cause),
-          }).pipe(
-            Effect.as({
-              reconcile: () => Promise.resolve(),
-              wakeAfterRefusal: () => {},
-              stop: async () => {},
-            }),
-          ),
-        ),
-      );
-      // A billing read showing remote access granted lets a refused host retry its start.
-      registerRemoteAccessGrantedWake(hostConnectivity.wakeAfterRefusal);
-      yield* Effect.addFinalizer(() =>
-        Effect.promise(() => {
-          registerRemoteAccessGrantedWake(undefined);
-          return hostConnectivity.stop();
-        }),
-      );
     }
 
-    const localUrl = `http://localhost:${config.port}`;
+    const scheme = config.tls ? "https" : "http";
+    const localUrl = `${scheme}://localhost:${config.port}`;
     const bindUrl =
       config.host && !isWildcardHost(config.host)
-        ? `http://${formatHostForUrl(config.host)}:${config.port}`
+        ? `${scheme}://${formatHostForUrl(config.host)}:${config.port}`
         : localUrl;
     const pairingBaseUrl = config.publicUrl?.origin ?? bindUrl;
     const startupPairingUrl =
@@ -657,66 +598,6 @@ const makeServerProgram = (input: CliInput) =>
           : Effect.void;
       }),
     );
-    if (isServerBetaFeatureEnabled(ACCOUNT_INBOX_BETA_FEATURE)) {
-      const inboxReporter = createAccountInboxReporter({
-        sql: yield* SqlClient.SqlClient,
-        recapQuery: yield* RecapStatsQuery,
-        baseDir: config.baseDir,
-        ...(config.devUrl ? { devUrl: config.devUrl } : {}),
-      });
-      yield* Effect.addFinalizer(() => Effect.sync(() => inboxReporter.stop()));
-    }
-    if (accountLiveActivityEnabled(config.stateDir)) {
-      const activityReporter = createAccountLiveActivityReporter({
-        sql: yield* SqlClient.SqlClient,
-        baseDir: config.baseDir,
-        stateDir: config.stateDir,
-        hostIdentityPath: config.hostIdentityPath,
-        completionPreviewTrust: {
-          remoteTrust,
-          tlsIdentityPath: remoteTlsIdentityPath(config.secretsDir),
-        },
-        remoteSessions: {
-          open: () => remoteSessions.size > 0,
-          onOpened: (listener) => remoteSessions.onRemoteConnectionOpened(listener),
-        },
-        ...(config.devUrl ? { devUrl: config.devUrl } : {}),
-      });
-      yield* Effect.addFinalizer(() => Effect.sync(() => activityReporter.stop()));
-    }
-    // Event-driven account usage sync: every committed usage-relevant domain
-    // event nudges the reporter, which debounces, recomputes recent per-minute
-    // buckets from the local projections, and pushes absolute values to the
-    // account. Best-effort and fully inert while signed out — like the host
-    // registration above, it must never delay or fail a boot.
-    if (!accountProfileSyncUnavailableReason()) {
-      const usageReporterSql = yield* SqlClient.SqlClient;
-      const accountUsageReporter = createAccountUsageReporter({
-        sql: usageReporterSql,
-        baseDir: config.baseDir,
-        ...(config.devUrl ? { devUrl: config.devUrl } : {}),
-      });
-      registerAccountUsageReporterNudge(() => void accountUsageReporter.flushNow());
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          registerAccountUsageReporterNudge(undefined);
-          accountUsageReporter.stop();
-        }),
-      );
-      yield* Effect.forkChild(
-        Stream.runForEach(orchestrationEngine.streamDomainEvents, (event) =>
-          isAccountUsageRelevantEventType(event.type)
-            ? Effect.sync(() => accountUsageReporter.notifyActivity())
-            : Effect.void,
-        ),
-      );
-    }
-    yield* startHostUsageSnapshotJob(config.baseDir);
-    // Remote only: anonymous 24h health counts for diagnostics. The desktop
-    // relays them only while sharing is on; failures never break startup.
-    if (process.env[SYNARA_DESKTOP_BUNDLE_ID_ENV] === SYNARA_REMOTE_BUNDLE_ID) {
-      yield* startBetaUsageSnapshotJob(config.baseDir);
-    }
     // Optional Claude OAuth keepalive. Disabled by default because it touches
     // Claude Code auth data in the background; users can opt in with
     // SYNARA_CLAUDE_KEEPALIVE=1.
@@ -818,6 +699,14 @@ const publicUrlFlag = Flag.string("public-url").pipe(
   ),
   Flag.optional,
 );
+const tlsCertFlag = Flag.string("tls-cert").pipe(
+  Flag.withDescription("Path to PEM TLS certificate file (equivalent to SYNARA_TLS_CERT)."),
+  Flag.optional,
+);
+const tlsKeyFlag = Flag.string("tls-key").pipe(
+  Flag.withDescription("Path to PEM TLS private key file (equivalent to SYNARA_TLS_KEY)."),
+  Flag.optional,
+);
 const sshForwardPortFlag = Flag.integer("ssh-forward-port").pipe(
   Flag.withSchema(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))),
   Flag.withDescription(
@@ -871,6 +760,8 @@ const baseServerCommand = Command.make("synara", {
   synaraHome: synaraHomeFlag,
   devUrl: devUrlFlag,
   publicUrl: publicUrlFlag,
+  tlsCert: tlsCertFlag,
+  tlsKey: tlsKeyFlag,
   sshForwardPort: sshForwardPortFlag,
   allowInsecureRemote: allowInsecureRemoteFlag,
   noBrowser: noBrowserFlag,

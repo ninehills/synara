@@ -19,6 +19,7 @@ export function ProviderSetupGuideButton(props: {
   size: "sm" | "xs";
 }) {
   const { t } = useTranslation();
+  if (!props.href) return null;
 
   return (
     <Button

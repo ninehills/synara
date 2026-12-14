@@ -16,7 +16,7 @@ import type {
 import { outboundHttp } from "@synara/shared/outboundHttp";
 
 export const SYNARA_OAUTH_CLIENT_NAME = "Synara";
-export const SYNARA_OAUTH_CLIENT_URI = "https://www.trysynara.com";
+export const SYNARA_OAUTH_CLIENT_URI = "http://127.0.0.1";
 const OAUTH_TIMEOUT_MS = 20_000;
 const OAUTH_MAX_RESPONSE_BYTES = 1024 * 1024;
 

@@ -184,7 +184,7 @@ export function ProvidersStep(props: {
                       {t("chat:providerModelPicker_signIn")}
                     </Button>
                   ) : null}
-                  {state === "not-installed" ? (
+                  {state === "not-installed" && descriptor.setupDocsHref ? (
                     <a
                       href={descriptor.setupDocsHref}
                       target="_blank"

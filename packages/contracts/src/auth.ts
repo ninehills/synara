@@ -136,8 +136,37 @@ export const AuthCreatePairingCredentialInput = Schema.Struct({
 });
 export type AuthCreatePairingCredentialInput = typeof AuthCreatePairingCredentialInput.Type;
 
+export const AuthNetworkEndpointTransport = Schema.Literals([
+  "lan",
+  "mdns",
+  "tailscale",
+  "public",
+  "loopback",
+]);
+export type AuthNetworkEndpointTransport = typeof AuthNetworkEndpointTransport.Type;
+
+export const AuthNetworkEndpoint = Schema.Struct({
+  label: TrimmedNonEmptyString,
+  url: TrimmedNonEmptyString,
+  host: TrimmedNonEmptyString,
+  port: Schema.Int,
+  transport: AuthNetworkEndpointTransport,
+  secure: Schema.Boolean,
+  recommended: Schema.Boolean,
+});
+export type AuthNetworkEndpoint = typeof AuthNetworkEndpoint.Type;
+
+export const AuthNetworkEndpointsResult = Schema.Struct({
+  listeningHost: TrimmedNonEmptyString,
+  listeningPort: Schema.Int,
+  remoteReachable: Schema.Boolean,
+  endpoints: Schema.Array(AuthNetworkEndpoint),
+});
+export type AuthNetworkEndpointsResult = typeof AuthNetworkEndpointsResult.Type;
+
 export const AuthSessionState = Schema.Struct({
   authenticated: Schema.Boolean,
+  authRequired: Schema.optionalKey(Schema.Boolean),
   auth: ServerAuthDescriptor,
   role: Schema.optionalKey(AuthSessionRole),
   sessionMethod: Schema.optionalKey(ServerAuthSessionMethod),

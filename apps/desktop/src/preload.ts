@@ -365,6 +365,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     setRemoteAccessAllowed: (allowed) =>
       ipcRenderer.invoke(IPC.keepAwake.setRemoteAccessAllowed, allowed),
   },
+  lanAccess: {
+    getState: () => ipcRenderer.invoke(IPC.lanAccess.getState),
+    setConfig: (input) => ipcRenderer.invoke(IPC.lanAccess.setConfig, input),
+  },
   computerPreview: {
     onFrame: (listener) => {
       const wrappedListener = (_event: Electron.IpcRendererEvent, payload: unknown) => {

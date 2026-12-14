@@ -24,6 +24,7 @@ import {
   type AuthClientSession,
   type AuthCreatePairingCredentialInput,
   type AuthLogoutResult,
+  type AuthNetworkEndpointsResult,
   type AuthPairingCredentialResult,
   type AuthPairingLink,
   type AuthRevokeClientSessionInput,
@@ -249,6 +250,72 @@ function defaultBrowserTitle(url: string): string {
   }
 }
 
+let cachedDesktopAuthBearer: {
+  readonly wsUrl: string;
+  readonly token: string;
+  readonly expiresAtMs: number;
+} | null = null;
+
+function resolveDesktopAuthTarget(): {
+  readonly wsUrl: string;
+  readonly origin: string;
+  readonly bootstrapToken: string | null;
+} | null {
+  if (typeof window === "undefined") return null;
+  const wsUrl = window.desktopBridge?.getWsUrl?.();
+  if (!wsUrl) return null;
+  try {
+    const parsed = new URL(wsUrl);
+    const protocol = parsed.protocol === "wss:" ? "https:" : "http:";
+    const origin = `${protocol}//${parsed.host}`;
+    if (window.location.origin === origin) {
+      return null;
+    }
+    const bootstrapToken = parsed.searchParams.get("token")?.trim() || null;
+    return { wsUrl, origin, bootstrapToken };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveDesktopBearerToken(target: {
+  readonly wsUrl: string;
+  readonly origin: string;
+  readonly bootstrapToken: string | null;
+}): Promise<string | null> {
+  if (!target.bootstrapToken) return null;
+  const now = Date.now();
+  if (
+    cachedDesktopAuthBearer &&
+    cachedDesktopAuthBearer.wsUrl === target.wsUrl &&
+    cachedDesktopAuthBearer.expiresAtMs > now + 30_000
+  ) {
+    return cachedDesktopAuthBearer.token;
+  }
+  const response = await fetch(`${target.origin}/api/auth/bootstrap/bearer`, {
+    method: "POST",
+    credentials: "omit",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ credential: target.bootstrapToken }),
+  });
+  if (!response.ok) return null;
+  const payload = (await response.json().catch(() => null)) as {
+    sessionToken?: unknown;
+    expiresAt?: unknown;
+  } | null;
+  if (typeof payload?.sessionToken !== "string" || payload.sessionToken.trim().length === 0) {
+    return null;
+  }
+  const parsedExpiresAt =
+    typeof payload.expiresAt === "string" ? Date.parse(payload.expiresAt) : Number.NaN;
+  cachedDesktopAuthBearer = {
+    wsUrl: target.wsUrl,
+    token: payload.sessionToken,
+    expiresAtMs: Number.isFinite(parsedExpiresAt) ? parsedExpiresAt : now + 5 * 60_000,
+  };
+  return cachedDesktopAuthBearer.token;
+}
+
 async function requestAuthJson<T>(
   path: string,
   options: {
@@ -257,16 +324,42 @@ async function requestAuthJson<T>(
   } = {},
 ): Promise<T> {
   const hasBody = options.body !== undefined;
-  const response = await fetch(path, {
-    method: options.method ?? "GET",
-    credentials: "same-origin",
-    ...(hasBody
-      ? {
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(options.body),
-        }
-      : {}),
-  });
+  const desktopTarget = resolveDesktopAuthTarget();
+  const url = desktopTarget ? `${desktopTarget.origin}${path}` : path;
+  const isBootstrapPath = path === "/api/auth/bootstrap" || path === "/api/auth/bootstrap/bearer";
+
+  const runFetch = async (bearerToken: string | null) => {
+    const headers: Record<string, string> = {};
+    if (hasBody) {
+      headers["Content-Type"] = "application/json";
+    }
+    if (bearerToken) {
+      headers.Authorization = `Bearer ${bearerToken}`;
+    }
+    return fetch(url, {
+      method: options.method ?? "GET",
+      credentials: desktopTarget ? "omit" : "same-origin",
+      ...(Object.keys(headers).length > 0 ? { headers } : {}),
+      ...(hasBody ? { body: JSON.stringify(options.body) } : {}),
+    });
+  };
+
+  let bearerToken =
+    desktopTarget && !isBootstrapPath ? await resolveDesktopBearerToken(desktopTarget) : null;
+  let response = await runFetch(bearerToken);
+  if (
+    response.status === 401 &&
+    desktopTarget &&
+    !isBootstrapPath &&
+    desktopTarget.bootstrapToken
+  ) {
+    cachedDesktopAuthBearer = null;
+    bearerToken = await resolveDesktopBearerToken(desktopTarget);
+    if (bearerToken) {
+      response = await runFetch(bearerToken);
+    }
+  }
+
   const payload = (await response.json().catch(() => null)) as unknown;
   if (!response.ok) {
     const message =
@@ -809,6 +902,8 @@ export function createWsNativeApi(): NativeApi {
       getSettings: () => executionRequest(WS_METHODS.serverGetSettings),
       updateSettings: (input) => executionRequest(WS_METHODS.serverUpdateSettings, input),
       getAuthSession: () => requestAuthJson<AuthSessionState>("/api/auth/session"),
+      getAuthNetworkEndpoints: () =>
+        requestAuthJson<AuthNetworkEndpointsResult>("/api/auth/network-endpoints"),
       bootstrapAuth: (input: AuthBootstrapInput) =>
         requestAuthJson<AuthBootstrapResult>("/api/auth/bootstrap", {
           method: "POST",

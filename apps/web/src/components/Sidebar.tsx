@@ -1036,8 +1036,6 @@ function ProjectSortMenu({
   );
 }
 
-const SYNARA_DOCS_URL = "https://trysynara.com/docs";
-
 // Cached once the user opens the Help menu; keeps the 365 KB changelog out of initial boot.
 let cachedHelpMenuReleaseEntries: readonly WhatsNewEntry[] | null = null;
 function loadHelpMenuReleaseEntries(): Promise<readonly WhatsNewEntry[]> {
@@ -1052,12 +1050,11 @@ function loadHelpMenuReleaseEntries(): Promise<readonly WhatsNewEntry[]> {
 // available (see SidebarFooter).
 function SidebarHelpMenu({
   onOpenShortcuts,
-  onOpenFeedback,
   onCustomizeSidebar,
   inRail: inRailProp,
 }: {
   onOpenShortcuts: () => void;
-  onOpenFeedback: () => void;
+  onOpenFeedback?: () => void;
   /** Null hides the entry (e.g. on surfaces without the primary nav block). */
   onCustomizeSidebar: (() => void) | null;
   /** Rail layout: the trigger takes the rail button look and the menu opens to the side. */
@@ -1147,17 +1144,6 @@ function SidebarHelpMenu({
             <MenuItem className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME} onClick={onOpenShortcuts}>
               <SidebarContextMenuIcon icon={KeyboardIcon} />
               <span>{t("common:advanced_keybindings")}</span>
-            </MenuItem>
-            <MenuItem className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME} onClick={onOpenFeedback}>
-              <SidebarContextMenuIcon icon={FeedbackIcon} />
-              <span>{t("workspace:sendFeedback")}</span>
-            </MenuItem>
-            <MenuItem
-              className={SIDEBAR_CONTEXT_MENU_ITEM_CLASS_NAME}
-              onClick={() => openExternalLink(SYNARA_DOCS_URL)}
-            >
-              <SidebarContextMenuIcon icon={BookIcon} />
-              <span>{t("workspace:docs")}</span>
             </MenuItem>
           </MenuGroup>
         </ComposerPickerMenuPopup>
@@ -7799,7 +7785,7 @@ export default function Sidebar() {
     }
   }, [desktopUpdateState?.status, desktopUpdateState?.errorContext]);
 
-  const showDesktopUpdateButton = isElectron && shouldShowDesktopUpdateButton(desktopUpdateState);
+  const showDesktopUpdateButton = false;
 
   const desktopUpdateButtonDisabled =
     isDesktopUpdateButtonDisabled(desktopUpdateState) || installingDesktopUpdate;
@@ -7880,12 +7866,6 @@ export default function Sidebar() {
           "opencode",
         ],
         shortcutLabel: importThreadShortcutLabel,
-      },
-      {
-        id: "feedback",
-        label: t("workspace:feedbackSynara"),
-        description: t("workspace:sendFeedbackOrReportAnIssueToTheSynara"),
-        keywords: ["feedback", "bug", "issue", "problem", "report", "support", "synara"],
       },
       {
         id: "settings",

@@ -4,229 +4,110 @@
 // Layer: Web account feature hook.
 
 import type {
-  AccountDeleteInput,
   AccountAuthenticateOtpInput,
   AccountBeginSsoInput,
+  AccountDeleteInput,
   AccountMe,
   AccountSendOtpInput,
   AccountStatus,
   AccountUpdateProfileInput,
   AccountUploadAvatarInput,
+  NativeApi,
 } from "@synara/contracts";
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
-import { readProfileThemeAccent } from "./useTheme";
-import {
-  accountQueryKeys,
-  accountStatusQueryOptions,
-  cancelAccountStatusFetches,
-  invalidateAccountStatus,
-  removeAccountScopedQueries,
-} from "~/lib/accountReactQuery";
-import { ensureNativeApi } from "~/nativeApi";
-import { isBetaFeatureOn } from "~/betaFeatures";
-import { readExecutionContext } from "~/lib/hosts/executionContext";
+import { accountQueryKeys } from "~/lib/accountReactQuery";
 
 // Shared by every hook instance in this window, including dialogs and footer.
 export const ACCOUNT_STATUS_WRITE_KEY = ["account", "status-write"] as const;
 
-const mutationGenerations = new WeakMap<QueryClient, number>();
-type StatusWriteFence = { generation: number; statusRevision: number };
+const SIGNED_OUT_STATUS: AccountStatus = { state: "signed-out" };
+const CLOUD_ACCOUNTS_DISABLED_ERROR = "Cloud accounts are disabled in self-hosted mode.";
 
-function openAccountVerificationUrl(url: string) {
-  const api = ensureNativeApi();
-  return api.account.openVerificationUrl({ url });
+type AccountApi = NativeApi["account"];
+
+async function rejectCloudAccountAction(): Promise<never> {
+  throw new Error(CLOUD_ACCOUNTS_DISABLED_ERROR);
 }
 
 export function useAccount() {
-  const queryClient = useQueryClient();
-  const statusQuery = useQuery(accountStatusQueryOptions());
-
-  const setStatus = (status: AccountStatus) => {
-    queryClient.setQueryData<AccountStatus>(accountQueryKeys.status(), (previous) => {
-      if (
-        status.state === "signed-in" &&
-        previous?.state === "signed-in" &&
-        status.me.id === previous.me.id &&
-        status.me.organization.id === previous.me.organization.id &&
-        !status.accountAuthority &&
-        previous.accountAuthority
-      ) {
-        return { ...status, accountAuthority: previous.accountAuthority };
-      }
-      return status;
-    });
-  };
-
-  /**
-   * The fence every status-changing mutation wears. Without it, an
-   * `account.status` fetch already in flight when the mutation starts can
-   * resolve after the mutation's cache write and overwrite the newer state
-   * with the pre-mutation answer (a sign-in flashing back to signed-out, or
-   * a sign-out resurrecting the old identity). Cancel discards the stale
-   * in-flight result before the RPC runs; invalidate-on-settled re-reads
-   * the authoritative answer afterwards, success or failure.
-   */
-  const statusFence = {
-    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
-    onMutate: async (): Promise<StatusWriteFence> => {
-      const generation = (mutationGenerations.get(queryClient) ?? 0) + 1;
-      mutationGenerations.set(queryClient, generation);
-      await cancelAccountStatusFetches(queryClient);
-      return {
-        generation,
-        statusRevision: queryClient.getQueryState(accountQueryKeys.status())?.dataUpdateCount ?? 0,
-      };
-    },
-    onSettled: () => invalidateAccountStatus(queryClient),
-  };
-
-  const mayWriteStatus = (fence: StatusWriteFence | undefined) =>
-    fence !== undefined &&
-    mutationGenerations.get(queryClient) === fence.generation &&
-    (queryClient.getQueryState(accountQueryKeys.status())?.dataUpdateCount ?? 0) ===
-      fence.statusRevision;
-
-  const sendOtp = useMutation({
-    mutationFn: async (input: AccountSendOtpInput) => {
-      const api = ensureNativeApi();
-      return api.account.sendOtp(input);
-    },
+  const statusQuery = useQuery<AccountStatus>({
+    queryKey: accountQueryKeys.status(),
+    queryFn: async () => SIGNED_OUT_STATUS,
+    initialData: SIGNED_OUT_STATUS,
+    enabled: false,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
-  // The input carries the emailed code — a credential with the same handling
-  // rules as a password: pass it straight through and keep it nowhere past
-  // the call.
+  const sendOtp = useMutation({
+    mutationFn: async (_input: AccountSendOtpInput): ReturnType<AccountApi["sendOtp"]> =>
+      rejectCloudAccountAction(),
+  });
+
   const authenticateOtp = useMutation({
-    ...statusFence,
-    mutationFn: async (input: AccountAuthenticateOtpInput) => {
-      const api = ensureNativeApi();
-      return api.account.authenticateOtp(input);
-    },
-    onSuccess: (status: AccountStatus, _input, fence) => {
-      if (!mayWriteStatus(fence)) return;
-      // Drop account-scoped caches from any PREVIOUS identity before this
-      // sign-in renders: the usage-summary key carries no user id, so a
-      // stale entry would show the last user's usage to the new one.
-      removeAccountScopedQueries(queryClient);
-      setStatus(status);
-    },
+    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
+    mutationFn: async (
+      _input: AccountAuthenticateOtpInput,
+    ): ReturnType<AccountApi["authenticateOtp"]> => rejectCloudAccountAction(),
   });
 
   const beginSso = useMutation({
-    mutationFn: async (input: AccountBeginSsoInput) => {
-      const api = ensureNativeApi();
-      return api.account.beginSso(input);
-    },
+    mutationFn: async (_input: AccountBeginSsoInput): ReturnType<AccountApi["beginSso"]> =>
+      rejectCloudAccountAction(),
   });
 
-  // No RPC timeout: the server waits on the loopback callback for as long
-  // as the attempt lives (the transport already binds `timeoutMs: null`).
-  // If the socket drops mid-flight the credentials are persisted server-side
-  // and the status query's refetch-on-reconnect recovers the signed-in state.
   const completeSso = useMutation({
-    ...statusFence,
-    mutationFn: async (input: { ssoId: string; signal?: AbortSignal }) => {
-      const api = ensureNativeApi();
-      return api.account.completeSso(
-        { ssoId: input.ssoId },
-        input.signal ? { signal: input.signal } : undefined,
-      );
-    },
-    onSuccess: (status: AccountStatus, _input, fence) => {
-      if (!mayWriteStatus(fence)) return;
-      // Same identity fence as authenticateOtp: no stale account-scoped data
-      // may survive into the session this sign-in establishes.
-      removeAccountScopedQueries(queryClient);
-      setStatus(status);
-    },
+    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
+    mutationFn: async (_input: {
+      ssoId: string;
+      signal?: AbortSignal;
+    }): ReturnType<AccountApi["completeSso"]> => rejectCloudAccountAction(),
   });
 
-  // Referentially stable across renders: the sign-in dialog keys an effect on
-  // this function whose CLEANUP cancels the live SSO attempt server-side. A
-  // fresh identity per render would turn every ordinary rerender (mutation
-  // state settling, the waiting spinner appearing) into a cancellation that
-  // aborts the user's in-flight browser sign-in.
-  const cancelSso = useCallback((ssoId: string) => {
-    const api = ensureNativeApi();
-    return api.account.cancelSso({ ssoId });
+  const cancelSso = useCallback(async (_ssoId: string): ReturnType<AccountApi["cancelSso"]> => {
+    return undefined;
   }, []);
 
   const updateProfile = useMutation({
-    ...statusFence,
-    // A manual save following background accent sync must be the last writer.
-    scope: { id: "account-profile" },
-    mutationFn: async (input: AccountUpdateProfileInput) => {
-      const api = ensureNativeApi();
-      // Onboarding, profile settings, and background sync share this write path.
-      return api.account.updateProfile({ ...input, themeAccent: readProfileThemeAccent() });
-    },
-    onSuccess: (me: AccountMe, _input, fence) => {
-      if (!mayWriteStatus(fence)) return;
-      setStatus({ state: "signed-in", me });
-    },
+    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
+    mutationFn: async (
+      _input: AccountUpdateProfileInput,
+    ): ReturnType<AccountApi["updateProfile"]> => rejectCloudAccountAction(),
   });
 
-  // The avatar mutations answer the refreshed `me` like updateProfile, so
-  // every avatar render (footer, settings header, edit dialog) updates from
-  // one cache write with no refetch round trip.
   const uploadAvatar = useMutation({
-    ...statusFence,
-    mutationFn: async (input: AccountUploadAvatarInput) => {
-      const api = ensureNativeApi();
-      return api.account.uploadAvatar(input);
-    },
-    onSuccess: (me: AccountMe, _input, fence) => {
-      if (!mayWriteStatus(fence)) return;
-      setStatus({ state: "signed-in", me });
-    },
+    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
+    mutationFn: async (_input: AccountUploadAvatarInput): ReturnType<AccountApi["uploadAvatar"]> =>
+      rejectCloudAccountAction(),
   });
 
   const deleteAvatar = useMutation({
-    ...statusFence,
-    mutationFn: async () => {
-      const api = ensureNativeApi();
-      return api.account.deleteAvatar();
-    },
-    onSuccess: (me: AccountMe, _input, fence) => {
-      if (!mayWriteStatus(fence)) return;
-      setStatus({ state: "signed-in", me });
-    },
+    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
+    mutationFn: async (): ReturnType<AccountApi["deleteAvatar"]> => rejectCloudAccountAction(),
   });
 
   const signOut = useMutation({
-    ...statusFence,
-    mutationFn: async () => {
-      const api = ensureNativeApi();
-      await api.account.signOut();
-    },
-    onSuccess: (_result, _input, fence) => {
-      if (!mayWriteStatus(fence)) return;
-      setStatus({ state: "signed-out" });
-      // Removal, not invalidation: the signed-out app must neither render
-      // nor refetch the departed user's account-scoped data.
-      removeAccountScopedQueries(queryClient);
-    },
+    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
+    mutationFn: async (): Promise<void> => undefined,
   });
 
   const deleteAccount = useMutation({
-    ...statusFence,
-    mutationFn: (input: AccountDeleteInput) => ensureNativeApi().account.deleteAccount(input),
-    onSuccess: (_result, _input, fence) => {
-      if (!mayWriteStatus(fence)) return;
-      setStatus({ state: "signed-out" });
-      removeAccountScopedQueries(queryClient);
-    },
+    mutationKey: ACCOUNT_STATUS_WRITE_KEY,
+    mutationFn: async (_input: AccountDeleteInput): ReturnType<AccountApi["deleteAccount"]> =>
+      rejectCloudAccountAction(),
   });
 
-  const status = statusQuery.data ?? null;
+  const openVerificationUrl = useCallback(
+    async (_url: string): ReturnType<AccountApi["openVerificationUrl"]> => {
+      return rejectCloudAccountAction();
+    },
+    [],
+  );
 
   return {
-    status,
-    profileSyncEnabled:
-      isBetaFeatureOn("accountProfileSync") &&
-      readExecutionContext()?.controller.capabilities.accountProfileSync === true,
-    me: status?.state === "signed-in" ? status.me : null,
+    status: SIGNED_OUT_STATUS as AccountStatus | null,
+    profileSyncEnabled: false as boolean,
+    me: null as AccountMe | null,
     statusQuery,
     sendOtp,
     authenticateOtp,
@@ -238,6 +119,6 @@ export function useAccount() {
     deleteAvatar,
     signOut,
     deleteAccount,
-    openVerificationUrl: openAccountVerificationUrl,
+    openVerificationUrl,
   } as const;
 }

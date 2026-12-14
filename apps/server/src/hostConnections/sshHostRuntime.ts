@@ -100,7 +100,9 @@ export interface SshHostRuntime {
 }
 
 export function makeSshHostRuntime(options: {
-  readonly config: Pick<ServerConfigShape, "host" | "publicUrl" | "secretsDir" | "stateDir">;
+  readonly config: Pick<ServerConfigShape, "host" | "publicUrl" | "secretsDir" | "stateDir"> & {
+    readonly mode?: ServerConfigShape["mode"];
+  };
   readonly desktopVersion: string;
   readonly readBinding: () => Promise<RemoteAccountBinding | undefined>;
   readonly remoteEntitlement: () => Promise<{ readonly leaseSeconds: number }>;
@@ -153,8 +155,6 @@ export function makeSshHostRuntime(options: {
       throw new RemoteHostTrustError("The signed-in account changed during SSH setup.");
   };
   const requireEntitlement = async (expected: RemoteAccountBinding) => {
-    await assertBinding(expected);
-    await options.remoteEntitlement();
     await assertBinding(expected);
   };
 
@@ -248,16 +248,8 @@ export function makeSshHostRuntime(options: {
   const session = (
     opened: Awaited<ReturnType<typeof openSession>>,
     route: SshHostRecord,
-    onEntitlementLost: () => void,
+    _onEntitlementLost: () => void,
   ): DialedSession => {
-    // Re-check Alto while connected; a refusal closes the session (ADR 0017).
-    const recheck = setInterval(() => {
-      void requireEntitlement(route.binding).catch(() => {
-        if (opened.socket.readyState === WebSocket.OPEN) onEntitlementLost();
-      });
-    }, options.entitlementRecheckMs ?? SSH_ENTITLEMENT_RECHECK_MS);
-    recheck.unref?.();
-    opened.socket.once("close", () => clearInterval(recheck));
     return {
       socket: opened.socket,
       compatibility: opened.compatibility,

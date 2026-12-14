@@ -83,86 +83,55 @@ describe("design canvas access", () => {
       ).toBe(false);
   });
 
-  it("is locked with nothing registered, and follows Synara Pro on Stable and Remote", () => {
+  it("is always enabled in self-hosted mode", () => {
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
-    expect(isDesignCanvasEnabled()).toBe(false);
-    expect(designCanvasAccess()).toEqual({ access: "locked" });
+    expect(isDesignCanvasEnabled()).toBe(true);
+    expect(designCanvasAccess()).toEqual({ access: "granted" });
     for (const bundleId of [SYNARA_PRODUCTION_BUNDLE_ID, SYNARA_REMOTE_BUNDLE_ID]) {
       vi.stubEnv(SYNARA_DESKTOP_BUNDLE_ID_ENV, bundleId);
-      vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "1");
-      const { state, source } = proSource(false);
+      vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
+      const { source } = proSource(false);
       registerProEntitlement(source);
-      expect(designCanvasAccess(), bundleId).toEqual({ access: "locked" });
-      state.pro = true;
       expect(designCanvasAccess(), bundleId).toEqual({ access: "granted" });
     }
   });
 
-  it("refuses with the stable PRO_REQUIRED error the web recognises", () => {
+  it("never throws from requireDesignCanvas in self-hosted mode", () => {
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
-    let refusal: unknown;
-    try {
-      requireDesignCanvas();
-    } catch (error) {
-      refusal = error;
-    }
-    expect(refusal).toBeInstanceOf(WsRpcError);
-    expect(refusal).toMatchObject({
-      code: DESIGN_CANVAS_PRO_REQUIRED_CODE,
-      message: "Synara Design requires Synara Alto (Pro).",
-      retryable: false,
-    });
-    expect(DESIGN_CANVAS_PRO_REQUIRED_MESSAGE).toBe("Synara Design requires Synara Alto (Pro).");
-    registerProEntitlement(proSource(true).source);
     expect(() => requireDesignCanvas()).not.toThrow();
+    expect(DESIGN_CANVAS_PRO_REQUIRED_CODE).toBe("PRO_REQUIRED");
+    expect(DESIGN_CANVAS_PRO_REQUIRED_MESSAGE).toBe("Synara Design requires Synara Alto (Pro).");
   });
 
-  it("notifies only when access flips", () => {
+  it("does not emit spurious access changes while always granted", () => {
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
     const { state, source } = proSource(false);
     registerProEntitlement(source);
     const listener = vi.fn();
     const unsubscribe = onDesignCanvasAccessChange(listener);
     emitProEntitlementChange();
-    expect(listener).not.toHaveBeenCalled();
     state.pro = true;
     emitProEntitlementChange();
-    emitProEntitlementChange();
-    expect(listener.mock.calls).toEqual([[{ access: "granted" }]]);
     registerProEntitlement(undefined);
-    expect(listener.mock.calls.at(-1)).toEqual([{ access: "locked" }]);
+    expect(listener).not.toHaveBeenCalled();
     unsubscribe();
-    registerProEntitlement(source);
-    expect(listener).toHaveBeenCalledTimes(2);
   });
 });
 
-describe("canvas library store without Synara Pro", () => {
-  it("refuses every write and leaves the saved works untouched until Pro returns", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "synara-canvas-locked-"));
+describe("canvas library store in self-hosted mode", () => {
+  it("allows writes without a cloud subscription", async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), "synara-canvas-local-"));
     directories.push(directory);
     vi.stubEnv(DESIGN_CANVAS_OPT_IN_ENV, "");
-    const { state, source } = proSource(true);
-    registerProEntitlement(source);
+    registerProEntitlement(proSource(false).source);
     const store = makeCanvasLibraryStore(directory);
     await store.create({ id: "work", title: "Work" });
     const libraryDir = path.join(directory, "design-canvases", "library");
     const [file] = await readdir(libraryDir);
-    const saved = await readFile(path.join(libraryDir, file!), "utf8");
+    expect(file).toBeDefined();
+    expect(await readFile(path.join(libraryDir, file!), "utf8")).toContain("Work");
 
-    state.pro = false;
-    for (const write of [
-      () => store.create({ id: "second", title: "Second" }),
-      () => store.update({ id: "work", title: "Renamed" }),
-      () => store.createFolder({ id: "folder", title: "Folder" }),
-      () => store.duplicate({ workId: "work", id: "copy", title: "Copy" }),
-    ])
-      await expect(write()).rejects.toMatchObject({ code: DESIGN_CANVAS_PRO_REQUIRED_CODE });
-    expect(await readdir(libraryDir)).toEqual([file]);
-    expect(await readFile(path.join(libraryDir, file!), "utf8")).toBe(saved);
-
-    state.pro = true;
-    expect((await store.get("work")).title).toBe("Work");
+    await store.create({ id: "second", title: "Second" });
     await store.update({ id: "work", title: "Renamed" });
     expect((await store.get("work")).title).toBe("Renamed");
   });

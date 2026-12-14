@@ -20,7 +20,14 @@ import {
 import { readSidebarUiState } from "./components/Sidebar.uiState";
 import { deactivateHost } from "./lib/hosts/activeHost";
 import { bootstrapSignedOutScreen } from "./authSignedOut";
+import { renderAuthPrompt, shouldRenderBrowserAuthPrompt } from "./authPrompt";
 import { bootstrapPairingSession } from "./pairingBootstrap";
+
+function registerPwaServiceWorker(): void {
+  if (typeof window === "undefined" || window.desktopBridge) return;
+  if (!window.isSecureContext || !("serviceWorker" in navigator)) return;
+  void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+}
 
 // Starts downloading and V8-compiling the post-connect boot chunks + CSS while
 // `bootstrapExecutionContext()` waits for the backend WebSocket handshake.
@@ -75,9 +82,16 @@ function readStartupThreadId(): string | null {
   return path === "/" || path === `/${remembered}` ? remembered : null;
 }
 
+registerPwaServiceWorker();
+
 if (!bootstrapSignedOutScreen()) {
-  void bootstrapPairingSession().then((result) => {
+  void bootstrapPairingSession().then(async (result) => {
     if (result === "not-pairing") {
+      const isHttpBrowser = !window.desktopBridge && /^https?:$/.test(window.location.protocol);
+      if (isHttpBrowser && (await shouldRenderBrowserAuthPrompt())) {
+        renderAuthPrompt();
+        return;
+      }
       let executionContextReady = false;
       const executionContextPromise = bootstrapExecutionContext().then(() => {
         executionContextReady = true;

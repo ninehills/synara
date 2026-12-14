@@ -25,28 +25,8 @@ const REPORT_INTERVAL_MS: ReadonlyMap<ReliabilityCode, number> = new Map([
   ["remote.connector_exited", HOST_STATE_REPORT_INTERVAL_MS],
 ]);
 
-/** The desktop owns consent, persistence and network delivery. */
+/** Disabled in self-hosted mode. */
 export function reportReliabilityIssue(
-  code: ReliabilityCode,
-  options?: { logLocally: boolean },
-): void {
-  try {
-    const canSend = process.connected && process.send;
-    if (!Schema.is(ReliabilityInput)({ code }) || (!canSend && !options?.logLocally)) return;
-    const interval = REPORT_INTERVAL_MS.get(code);
-    if (interval !== undefined) {
-      const now = performance.now();
-      const previous = lastReport.get(code);
-      if (previous !== undefined && now - previous < interval) return;
-      lastReport.set(code, now);
-    }
-    if (options?.logLocally) console.warn(`[synara] Reliability issue: ${code}`);
-    if (canSend) {
-      process.send?.({ type: "synara:reliability", issue: { code } }, () => {
-        // A retiring parent must never turn reporting into an uncaught IPC error.
-      });
-    }
-  } catch {
-    // Headless servers and a closed desktop keep ordinary local logging.
-  }
-}
+  _code: ReliabilityCode,
+  _options?: { logLocally: boolean },
+): void {}

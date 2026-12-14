@@ -50,9 +50,6 @@ function normalizeHostForComparison(host: string): string {
 // Same-origin is trusted for local loopback, explicitly configured hosts, and
 // wildcard binds where remote-reachable auth/session policy is the real gate.
 function isTrustedRequestOriginHost(requestOrigin: string, config: ServerConfigShape): boolean {
-  if (config.publicUrl && !isLoopbackHost(config.host)) {
-    return false;
-  }
   let requestHost: string;
   try {
     requestHost = new URL(requestOrigin).hostname;

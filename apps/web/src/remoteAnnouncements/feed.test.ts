@@ -1,15 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  ANNOUNCEMENT_FEED_URL,
-  fetchRemoteAnnouncementFeed,
-  selectRemoteAnnouncement,
-} from "./feed";
+import { fetchRemoteAnnouncementFeed, selectRemoteAnnouncement } from "./feed";
 
 const notice = {
   id: "update-2026",
   title: "Update available",
   message: "Install the current version over your existing app.",
-  url: "https://trysynara.com/docs/troubleshooting/desktop-and-updates",
+  url: "https://example.com/docs/desktop-and-updates",
   expiresAt: "2030-01-01T00:00:00Z",
   channels: ["production"],
   minVersion: "1.7.5",
@@ -41,9 +37,9 @@ describe("remote announcement feed", () => {
   it("rejects unsafe links and malformed or oversized content", () => {
     for (const url of [
       "javascript:alert(1)",
-      "https://evil.example/",
-      "https://trysynara.com.evil.example/",
-      "https://user@trysynara.com/",
+      "http://example.com/",
+      "https://example.com:8443/",
+      "https://user@example.com/",
     ]) {
       expect(select(feed({ ...notice, url }))).toBeNull();
     }
@@ -53,22 +49,14 @@ describe("remote announcement feed", () => {
     expect(select({ schemaVersion: 1, announcements: Array(21).fill(notice) })).toBeNull();
   });
 
-  it("fetches without credentials or a referrer and bounds the response body", async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify(feed(notice))))
-      .mockResolvedValueOnce(new Response("x".repeat(16_385)));
+  it("returns an empty feed without making network requests", async () => {
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const signal = new AbortController().signal;
-    await expect(fetchRemoteAnnouncementFeed(signal)).resolves.toEqual(feed(notice));
-    expect(fetchMock).toHaveBeenCalledWith(
-      ANNOUNCEMENT_FEED_URL,
-      expect.objectContaining({
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-        redirect: "error",
-      }),
-    );
-    await expect(fetchRemoteAnnouncementFeed(signal)).rejects.toThrow("too large");
+    await expect(fetchRemoteAnnouncementFeed(signal)).resolves.toEqual({
+      schemaVersion: 1,
+      announcements: [],
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

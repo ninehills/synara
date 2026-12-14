@@ -51,7 +51,6 @@ import { RunningChatsQuitCoordinator } from "../components/RunningChatsQuitCoord
 import { AppSnapCoordinator } from "../components/AppSnapCoordinator";
 import { ComposerImageBlobCoordinator } from "../components/ComposerImageBlobCoordinator";
 import { useOnboarding } from "../onboarding/useOnboarding";
-import { RemoteAnnouncementDialog } from "../remoteAnnouncements/RemoteAnnouncementDialog";
 import { ProductAnalyticsAnnouncement } from "../components/ProductAnalyticsAnnouncement";
 import { useProjectImportDialogStore } from "../projectImport/projectImportDialogStore";
 import { FeatureTourDialog } from "../components/FeatureTourDialog";
@@ -65,12 +64,6 @@ import {
   isSessionOrLatestTurnStartingOrRunning,
 } from "../session-logic";
 import { GlobalAccountDialogs } from "../components/account/GlobalAccountDialogs";
-import { HostDiscoverabilityPrompt } from "../components/hosts/HostDiscoverabilityPrompt";
-const FeedbackDialog = lazy(() =>
-  import("../components/FeedbackDialog").then((module) => ({
-    default: module.FeedbackDialog,
-  })),
-);
 import { SETTINGS_TARGETS } from "../settingsNavigation";
 const ShortcutsDialog = lazy(() => import("../components/ShortcutsDialog"));
 const WhatsNewDialog = lazy(() => import("../components/WhatsNewDialog"));
@@ -94,8 +87,6 @@ import { useGitProgressToastPreview } from "../components/useGitProgressToastPre
 import { resolveAndPersistPreferredEditor } from "../editorPreferences";
 import { useFeatureFlags } from "../featureFlags";
 import { useFocusedChatContext } from "../focusedChatContext";
-import { useFeedbackDialogStore } from "../feedbackDialogStore";
-import type { FeedbackThreadContext } from "../feedback";
 import { invalidateAccountStatus } from "../lib/accountReactQuery";
 import { isTerminalFocused } from "../lib/terminalFocus";
 import {
@@ -106,7 +97,6 @@ import {
   serverQueryKeys,
   serverSettingsQueryOptions,
 } from "../lib/serverReactQuery";
-import { productAnalyticsBridge } from "../lib/productAnalytics";
 import { ensureNativeApi, readNativeApi } from "../nativeApi";
 import { registerThreadDetailSyncRetry, retryThreadDetailSync } from "../threadDetailSyncRetry";
 import {
@@ -366,26 +356,6 @@ function RootRouteView() {
   useNativeFontSmoothing();
   useSyncDesktopTopBarTrafficLightGutterZoom();
   useTheme();
-  useEffect(() => {
-    if (readWorkspaceFrame()) return;
-    const bridge = productAnalyticsBridge();
-    if (!bridge) return;
-    let disposed = false;
-    const reportOpening = async () => {
-      if (document.visibilityState !== "visible" || !document.hasFocus()) return;
-      const sharing = await bridge.getState();
-      if (!disposed && sharing.enabled && document.hasFocus()) {
-        await readNativeApi()?.account.recordOpening();
-      }
-    };
-    const onFocus = () => void reportOpening().catch(() => undefined);
-    window.addEventListener("focus", onFocus);
-    onFocus();
-    return () => {
-      disposed = true;
-      window.removeEventListener("focus", onFocus);
-    };
-  }, []);
   const [compatibilityIssue, setCompatibilityIssue] = useState<WsCompatibilityError | null>(() =>
     readLatestWsCompatibilityIssue(),
   );
@@ -456,11 +426,7 @@ function RootRouteView() {
           <ProviderModelDiscoveryWarmer />
           <GlobalShortcutsDialog />
           <BrowserVaultDialog />
-          <GlobalFeedbackDialog />
           <GlobalAccountDialogs />
-          {/* Mounted globally because the host it asks about registers itself
-              at sign-in, wherever the user happens to be in the app. */}
-          {!readWorkspaceFrame() && <HostDiscoverabilityPrompt />}
           {!readWorkspaceFrame() && <GlobalWhatsNewSurface />}
           <TaskCompletionNotifications />
           {MATES_ON && !readWorkspaceFrame() ? <MatesDesktopBridge /> : null}
@@ -473,13 +439,11 @@ function RootRouteView() {
               {/* Mirrors the accent-tinted agent cursor to the desktop host. */}
               <AgentCursorDesktopSync />
               {/* First launch shows onboarding only. The tour and Safari setup open
-                  on request from Settings; feature launches do not pop sheets.
-                  Remote notices come only from the published announcement feed. */}
+                  on request from Settings; feature launches do not pop sheets. */}
               <SafariAccessOnboarding />
               <FeatureTourDialog />
               <GlobalOnboardingDialog />
               <ProductAnalyticsAnnouncement />
-              <RemoteAnnouncementDialog />
             </>
           )}
           <GlobalProjectImportDialog />
@@ -997,44 +961,6 @@ function GlobalShortcutsDialog() {
           terminalWorkspaceOpen,
         }}
       />
-    </Suspense>
-  );
-}
-
-function GlobalFeedbackDialog() {
-  const { activeProject, focusedThreadId } = useFocusedChatContext();
-  const isOpen = useFeedbackDialogStore((state) => state.isOpen);
-  // The report describes the live thread, transcript counts included; only follow it while
-  // the dialog is open so a closed dialog does not re-render for every streamed token.
-  const activeThread = useStore(
-    useMemo(() => createThreadSelector(isOpen ? focusedThreadId : null), [focusedThreadId, isOpen]),
-  );
-  const requestedContext = useFeedbackDialogStore((state) => state.context);
-  const setOpen = useFeedbackDialogStore((state) => state.setOpen);
-  const context: FeedbackThreadContext = requestedContext ?? {
-    provider: activeThread?.modelSelection.provider ?? null,
-    model: activeThread?.modelSelection.model ?? null,
-    projectKind: activeProject?.kind ?? null,
-    environmentMode: activeThread?.envMode ?? null,
-    runtimeMode: activeThread?.runtimeMode ?? null,
-    interactionMode: activeThread?.interactionMode ?? null,
-    sessionStatus: activeThread?.session?.status ?? null,
-    latestTurnState: activeThread?.latestTurn?.state ?? null,
-    messageCount: activeThread?.messages.length ?? 0,
-    activityCount: activeThread?.activities.length ?? 0,
-    hasPendingApproval: activeThread?.hasPendingApprovals === true,
-    hasPendingUserInput: activeThread?.hasPendingUserInput === true,
-    hasThreadError: Boolean(activeThread?.error),
-  };
-
-  const [hasOpened, setHasOpened] = useState(false);
-  if (isOpen && !hasOpened) setHasOpened(true);
-
-  if (!hasOpened) return null;
-
-  return (
-    <Suspense fallback={null}>
-      <FeedbackDialog open={isOpen} context={context} onOpenChange={setOpen} />
     </Suspense>
   );
 }

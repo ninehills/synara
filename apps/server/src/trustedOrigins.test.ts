@@ -132,7 +132,7 @@ describe("trustedOrigins", () => {
     ).toBe(true);
   });
 
-  it("trusts only the HTTPS public origin for browser traffic in proxy-backed remote mode", () => {
+  it("trusts both the HTTPS public origin and same-origin LAN IP on wildcard binds", () => {
     const remoteConfig = {
       ...config,
       host: "0.0.0.0",
@@ -148,6 +148,13 @@ describe("trustedOrigins", () => {
     expect(
       isTrustedAppOrigin({
         origin: "http://192.168.1.50:3773",
+        requestOrigin: "http://192.168.1.50:3773",
+        config: remoteConfig,
+      }),
+    ).toBe(true);
+    expect(
+      isTrustedAppOrigin({
+        origin: "https://evil.example.test",
         requestOrigin: "http://192.168.1.50:3773",
         config: remoteConfig,
       }),

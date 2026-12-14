@@ -82,25 +82,25 @@ describe("matesGate on the shared Pro decision", () => {
   );
 
   it.each(["production", "unknown", "remote", "beta"])(
-    "requires Alto on the %s flavor",
+    "does not require Alto on the %s flavor in self-hosted mode",
     (flavor) => {
       state.flavor = flavor;
-      expect(requiresServerAlto()).toBe(true);
+      expect(requiresServerAlto()).toBe(false);
     },
   );
 
-  it("answers no while no monitor is registered", async () => {
-    expect(await checkServerAltoAccess()).toBe(false);
+  it("grants local Pro access even while no monitor is registered", async () => {
+    expect(await checkServerAltoAccess()).toBe(true);
   });
 
-  it("follows the Pro decision, which keeps a confirmed plan through an Account API outage", async () => {
+  it("keeps Pro access granted regardless of monitor lock transitions", async () => {
     const monitor = fakeMonitor(PRO);
     expect(await checkServerAltoAccess()).toBe(true);
     monitor.set(LOCKED);
-    expect(await checkServerAltoAccess()).toBe(false);
+    expect(await checkServerAltoAccess()).toBe(true);
   });
 
-  it("waits for a billing read in flight, so a checkout reaches the next request", async () => {
+  it("waits for a billing read in flight before answering", async () => {
     const monitor = fakeMonitor(LOCKED);
     const finish = monitor.read(PRO);
     let answered = false;
@@ -114,21 +114,6 @@ describe("matesGate on the shared Pro decision", () => {
     expect(await check).toBe(true);
   });
 
-  it("a slow verification supersedes an earlier denial, regardless of renewal", async () => {
-    const monitor = fakeMonitor(LOCKED);
-    const finish = monitor.read(PRO);
-    vi.useFakeTimers();
-    try {
-      const decision = checkServerAltoDecision();
-      await vi.advanceTimersByTimeAsync(10000);
-      expect(altoRefusal("buy", await decision).code).toBe("billing-pending");
-      finish();
-      expect(await checkServerAltoAccess()).toBe(true);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
   it("only requests payment on confirmed absence", () => {
     expect(altoRefusal("buy", "not-subscribed").code).toBe("subscription-required");
     expect(altoRefusal("buy", "signed-out").code).toBe("sign-in-required");
@@ -136,19 +121,13 @@ describe("matesGate on the shared Pro decision", () => {
     expect(altoRefusal("buy", "unverified").code).toBe("billing-unavailable");
   });
 
-  it("tells listeners when access is lost, not when it is granted", () => {
+  it("never revokes access in self-hosted mode", () => {
     const monitor = fakeMonitor(PRO);
     const revoked = vi.fn();
     const stop = onServerAltoAccessRevoked(revoked);
     monitor.set(LOCKED);
-    expect(revoked).toHaveBeenCalledTimes(1);
-    monitor.set(PRO);
-    expect(revoked).toHaveBeenCalledTimes(1);
     monitor.source.signedOut();
-    expect(revoked).toHaveBeenCalledTimes(2);
+    expect(revoked).not.toHaveBeenCalled();
     stop();
-    monitor.set(PRO);
-    monitor.set(LOCKED);
-    expect(revoked).toHaveBeenCalledTimes(2);
   });
 });

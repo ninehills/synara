@@ -1,4 +1,5 @@
 import http from "node:http";
+import type https from "node:https";
 import type { ListenOptions, Socket } from "node:net";
 
 import {
@@ -170,7 +171,7 @@ export function upgradeOptsOutOfCompression(requestUrl: string | undefined): boo
  * adapter's 100 MiB default, controls admission before a message is decoded.
  */
 export const makeBoundedNodeHttpServer = Effect.fnUntraced(function* (
-  evaluate: () => http.Server,
+  evaluate: () => http.Server | https.Server,
   options: ListenOptions,
 ) {
   const scope = yield* Effect.scope;

@@ -332,6 +332,7 @@ import {
 import { HostConnectionRegistryService } from "./hostConnections/registry";
 import { makeHostConnectionsPort } from "./hostConnections/port";
 import { makeSshHostRuntime } from "./hostConnections/sshHostRuntime";
+import { localSshAccountBinding } from "./hostConnections/sshTransport";
 import { version as serverVersion } from "../package.json" with { type: "json" };
 import { requireOwnerRole, isOwnerRole, projectProviderStatusesForWsSession } from "./wsOwnerOnly";
 import {
@@ -1578,8 +1579,10 @@ const makeWsRpcHandlersLayer = () =>
         const credentials = await readAccountCredentials(
           accountStateDirectory(config.baseDir, config.devUrl),
         );
-        if (!credentials?.userId) return undefined;
         const local = await Effect.runPromise(serverEnvironment.getDescriptor);
+        if (!credentials?.userId) {
+          return localSshAccountBinding(local.environmentId);
+        }
         return {
           controllerEnvironmentId: local.environmentId,
           accountAuthority: accountApiIssuer(credentials.accountUrl),
@@ -4263,7 +4266,9 @@ function trustedWebSocketRequestUrl(
 }
 
 export function authenticateRpcWebSocketUpgrade(input: {
-  readonly config: Pick<ServerConfigShape, "authToken" | "host" | "publicUrl">;
+  readonly config: Pick<ServerConfigShape, "authToken" | "host" | "publicUrl"> & {
+    readonly mode?: ServerConfigShape["mode"];
+  };
   readonly legacyToken: string | null;
   readonly request: AuthRequest;
   readonly serverAuth: Pick<ServerAuthShape, "authenticateWebSocketUpgrade">;
@@ -4277,19 +4282,11 @@ export function authenticateRpcWebSocketUpgrade(input: {
     );
   const route = (remoteBillingEnforced: boolean): "local" | "authenticate" => {
     // The local desktop retains its private-token authority even with a stale browser cookie.
-    if (remoteBillingEnforced && isTrustedLocalServerToken(input.config, input.legacyToken))
-      return "local";
+    if (isTrustedLocalServerToken(input.config, input.legacyToken)) return "local";
     // An explicit client ticket must retain its client role even on an otherwise
     // accountless loopback server. Never promote an authenticated remote bridge.
     if (explicitCredential) return "authenticate";
-    if (
-      !remoteBillingEnforced &&
-      (!requiresWebSocketAuthentication(input.config) ||
-        (isLoopbackHost(input.config.host) &&
-          !input.config.publicUrl &&
-          input.legacyToken === input.config.authToken))
-    )
-      return "local";
+    if (!remoteBillingEnforced && !requiresWebSocketAuthentication(input.config)) return "local";
     return "authenticate";
   };
   return decideWithBillingPolicy(input.remoteSessions, route).pipe(
@@ -4308,7 +4305,9 @@ export function authenticateRpcWebSocketUpgrade(input: {
  * the RPC socket rather than calling ServerAuth directly.
  */
 export function authorizeDeviceFrameWebSocketUpgrade(input: {
-  readonly config: Pick<ServerConfigShape, "authToken" | "host" | "publicUrl">;
+  readonly config: Pick<ServerConfigShape, "authToken" | "host" | "publicUrl"> & {
+    readonly mode?: ServerConfigShape["mode"];
+  };
   readonly legacyToken: string | null;
   readonly request: AuthRequest;
   readonly serverAuth: Pick<ServerAuthShape, "authenticateWebSocketUpgrade">;

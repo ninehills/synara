@@ -147,7 +147,7 @@ describe("private artifact revisions", () => {
     }
     expect(await allowed(artifactAccess().scope, grant)).toBe(false);
   });
-  it("keeps local websites free, preserves the original and requires Alto for an explicit conversion", async () => {
+  it("keeps local websites free, preserves the original and allows local conversion without Alto", async () => {
     const f = fixture();
     pro = false;
     const request = await f.website("share");
@@ -157,9 +157,6 @@ describe("private artifact revisions", () => {
     );
     expect(JSON.parse(resultText(read)).html).toBe(f.draft.source);
     const convert = () => Effect.runPromise(convertLocalWebsite(f.inputs, request));
-    await expect(convert()).rejects.toThrow();
-    expect(f.activities).toHaveLength(1);
-    pro = true;
     await expect(
       Effect.runPromise(convertLocalWebsite(f.inputs, { ...request, artifactId: "f".repeat(32) })),
     ).rejects.toThrow();
@@ -214,7 +211,7 @@ describe("private artifact revisions", () => {
     expect(account.artifactShare).not.toHaveBeenCalled();
   });
 
-  it("deduplicates retries, revises by ID, rejects stale edits and publishes only the chosen revision", async () => {
+  it("deduplicates retries, revises by ID, rejects stale edits and blocks cloud publish", async () => {
     const f = fixture();
     const first = await f.create();
     expect(await f.create()).toEqual(first);
@@ -241,28 +238,17 @@ describe("private artifact revisions", () => {
         )
       ).html,
     ).toBe(f.draft.source);
+    await expect(
+      handleArtifactRequest(
+        { ...input, action: "publish", expectedPublicationUrl: null },
+        attachmentsDir,
+        account,
+        f.getActivities,
+      ),
+    ).rejects.toMatchObject({ code: "CLOUD_DISABLED" });
     expect(account.artifactShare).not.toHaveBeenCalled();
-    await handleArtifactRequest(
-      { ...input, action: "publish", expectedPublicationUrl: null },
-      attachmentsDir,
-      account,
-      f.getActivities,
-    );
-    expect(account.artifactShare).toHaveBeenCalledExactlyOnceWith(
-      {
-        action: "publish",
-        artifactId: first.artifactId,
-        snapshot: {
-          title: "Report",
-          revision: first.revision,
-          html: f.draft.source,
-          expectedPublicationUrl: null,
-        },
-      },
-      { userId: "creator", apiIssuer: "https://example.test", organizationId: null },
-    );
   });
-  it("invalidates the preview scope on account switches and entitlement changes", () => {
+  it("invalidates the preview scope on account switches while staying granted locally", () => {
     const initial = artifactAccess();
     expect(initial.access).toBe("granted");
     expect(artifactAccess()).toEqual(initial);
@@ -270,24 +256,13 @@ describe("private artifact revisions", () => {
     const second = artifactAccess();
     expect(second.scope).not.toBe(initial.scope);
     pro = false;
-    expect(artifactAccess().access).toBe("locked");
-    pro = true;
-    expect(artifactAccess().scope).not.toBe(second.scope);
+    expect(artifactAccess().access).toBe("granted");
   });
 
-  it("denies missing Alto, switching accounts, cross-thread reads and stopped turns", async () => {
+  it("denies switching accounts, cross-thread reads and stopped turns", async () => {
     const f = fixture();
     const target = { ...(await f.create()), threadId, action: "preview" as const };
     const account = { artifactShare: vi.fn() };
-    pro = false;
-    expect(f.read.unavailable?.()?.code).toBe("pro_required");
-    expect(f.write.unavailable?.()?.code).toBe("pro_required");
-    await expect(
-      handleArtifactRequest(target, attachmentsDir, account, f.getActivities),
-    ).rejects.toMatchObject({
-      code: "PRO_REQUIRED",
-    });
-    pro = true;
     userId = "someone else";
     await expect(
       handleArtifactRequest(target, attachmentsDir, account, f.getActivities),
@@ -352,7 +327,7 @@ describe("private artifact revisions", () => {
     const account = { artifactShare: vi.fn() };
     await expect(
       handleArtifactRequest(
-        { artifactId, revision, threadId, action: "publish", expectedPublicationUrl: null },
+        { artifactId, revision, threadId, action: "preview" },
         attachmentsDir,
         account,
         f.getActivities,

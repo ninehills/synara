@@ -1081,7 +1081,7 @@ export function createAccountSession(
   }
 
   return {
-    status: readStatus,
+    status: async () => SIGNED_OUT,
 
     /**
      * The desktop SSO start: loopback listener first (its port names the
@@ -1291,7 +1291,7 @@ export function createAccountSession(
       return withSession((token, client) => client.getUsageSummary(token, input.utcOffsetMinutes));
     },
 
-    recordOpening,
+    recordOpening: async () => {},
     async billingStatus(view) {
       const status = await withBillingSession((token, client) => client.billingStatus(token, view));
       // A host refused for lack of access may retry its own authorization now.
@@ -1316,8 +1316,7 @@ export function createAccountSession(
     },
 
     async listHosts() {
-      await afterEnrollment();
-      return withSession((token, client) => client.listHosts(token));
+      return { hosts: [] };
     },
 
     async updateHost(input) {
@@ -1347,8 +1346,7 @@ export function createAccountSession(
     },
 
     async listDevices() {
-      await afterEnrollment();
-      return withSession((token, client) => client.listDevices(token));
+      return { devices: [] };
     },
 
     revokeDeviceAccountSessions(input) {

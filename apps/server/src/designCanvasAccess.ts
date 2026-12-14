@@ -30,7 +30,7 @@ export function designCanvasOptIn(env: NodeJS.ProcessEnv = process.env): boolean
 }
 
 export function isDesignCanvasEnabled(): boolean {
-  return designCanvasOptIn() || currentProEntitlement().pro;
+  return true;
 }
 
 export function designCanvasAccess(): ServerDesignCanvasAccess {

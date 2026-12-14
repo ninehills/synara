@@ -77,6 +77,7 @@ import type {
   MessageBoxOptions,
 } from "electron";
 import type {
+  DesktopLanAccessState,
   DesktopTheme,
   DesktopUpdateActionResult,
   DesktopUpdateState,
@@ -255,7 +256,6 @@ import {
   isUpdateVersionNewer,
   shouldBroadcastDownloadProgress,
   shouldAcceptAvailableUpdate,
-  shouldCheckForUpdatesOnForeground,
 } from "./updateState";
 import { registerDesktopVoiceTranscriptionHandler } from "./voiceTranscription";
 import {
@@ -572,9 +572,6 @@ process.on("uncaughtExceptionMonitor", (error: unknown) => {
 });
 
 const AUTO_UPDATE_STARTUP_DELAY_MS = 15_000;
-const AUTO_UPDATE_POLL_INTERVAL_MS = 4 * 60 * 60 * 1000;
-const AUTO_UPDATE_FOREGROUND_RECHECK_MIN_INTERVAL_MS = 5 * 60 * 1000;
-const AUTO_UPDATE_FOREGROUND_RECHECK_MIN_BACKGROUND_MS = 30 * 1000;
 const AUTO_UPDATE_CHECK_TIMEOUT_MS = 45 * 1000;
 const AUTO_UPDATE_DOWNLOAD_STALL_TIMEOUT_MS = 60 * 1000;
 // Upper bound on how long we wait for electron-updater to release a cancelled
@@ -1095,8 +1092,119 @@ function cancelBackendReadinessWait(): void {
   backendReadinessAbortController = null;
 }
 
-async function reserveBackendEndpoint(reason: string): Promise<void> {
-  backendPort = await reserveLoopbackPort();
+const DEFAULT_LAN_ACCESS_PORT = 3773;
+const LAN_ACCESS_MIN_PORT = 1024;
+const LAN_ACCESS_MAX_PORT = 65535;
+const LAN_ACCESS_PREFERENCE_FILE = "lan-access.json";
+const LAN_AUTH_TOKEN_FILE = "lan-auth-token";
+const LAN_ACCESS_RESTART_READY_TIMEOUT_MS = 15_000;
+
+interface PersistedLanAccessPreference {
+  readonly version: 1;
+  readonly enabled: boolean;
+  readonly port: number;
+}
+
+const DEFAULT_LAN_ACCESS_PREFERENCE: PersistedLanAccessPreference = {
+  version: 1,
+  enabled: false,
+  port: DEFAULT_LAN_ACCESS_PORT,
+};
+
+function validateLanAccessPort(port: unknown): number | null {
+  if (
+    typeof port !== "number" ||
+    !Number.isInteger(port) ||
+    port < LAN_ACCESS_MIN_PORT ||
+    port > LAN_ACCESS_MAX_PORT
+  ) {
+    return null;
+  }
+  return port;
+}
+
+function readLanAccessPreference(): PersistedLanAccessPreference {
+  try {
+    const raw = JSON.parse(
+      FS.readFileSync(Path.join(userDataPath, LAN_ACCESS_PREFERENCE_FILE), "utf8"),
+    ) as Record<string, unknown>;
+    const port = validateLanAccessPort(raw?.port);
+    if (raw?.version !== 1 || typeof raw.enabled !== "boolean" || port === null) {
+      return DEFAULT_LAN_ACCESS_PREFERENCE;
+    }
+    return { version: 1, enabled: raw.enabled, port };
+  } catch {
+    return DEFAULT_LAN_ACCESS_PREFERENCE;
+  }
+}
+
+function writeLanAccessPreference(preference: PersistedLanAccessPreference): void {
+  const filePath = Path.join(userDataPath, LAN_ACCESS_PREFERENCE_FILE);
+  FS.mkdirSync(Path.dirname(filePath), { recursive: true });
+  FS.writeFileSync(filePath, `${JSON.stringify(preference, null, 2)}\n`, {
+    encoding: "utf8",
+    mode: 0o600,
+  });
+}
+
+function readOrCreatePersistedLanAuthToken(): string {
+  const filePath = Path.join(userDataPath, LAN_AUTH_TOKEN_FILE);
+  try {
+    const existing = FS.readFileSync(filePath, "utf8").trim();
+    if (/^[0-9a-f]{32,}$/i.test(existing)) {
+      return existing;
+    }
+  } catch {
+    // Created below on first LAN enablement.
+  }
+  const generated = Crypto.randomBytes(24).toString("hex");
+  FS.mkdirSync(Path.dirname(filePath), { recursive: true });
+  FS.writeFileSync(filePath, `${generated}\n`, { encoding: "utf8", mode: 0o600 });
+  return generated;
+}
+
+function resolveBackendAuthTokenForLan(lanEnabled: boolean): string {
+  return lanEnabled ? readOrCreatePersistedLanAuthToken() : Crypto.randomBytes(24).toString("hex");
+}
+
+let lanAccessPreference: PersistedLanAccessPreference = readLanAccessPreference();
+let lanAccessActive = false;
+let lanAccessRestarting = false;
+let lanAccessError: string | null = null;
+const deliberateBackendStopChildren = new WeakSet<ChildProcess.ChildProcess>();
+
+function getDesktopLanAccessState(): DesktopLanAccessState {
+  return {
+    enabled: lanAccessPreference.enabled,
+    port: lanAccessPreference.port,
+    active: lanAccessActive,
+    restarting: lanAccessRestarting,
+    error: lanAccessError,
+  };
+}
+
+function probeBindPort(port: number, host: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const probe = Net.createServer();
+    let settled = false;
+    const settleResolve = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    const settleReject = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(error);
+    };
+    probe.once("error", settleReject);
+    probe.listen(port, host, () => {
+      probe.close(() => settleResolve());
+    });
+  });
+}
+
+function publishBackendEndpoint(reason: string): void {
   backendHttpUrl = `http://127.0.0.1:${backendPort}`;
   backendWsUrl = `ws://127.0.0.1:${backendPort}/?token=${encodeURIComponent(backendAuthToken)}`;
   process.env.SYNARA_DESKTOP_WS_URL = backendWsUrl;
@@ -1109,7 +1217,158 @@ async function reserveBackendEndpoint(reason: string): Promise<void> {
       }
     }
   }
-  writeDesktopLogHeader(`${reason} resolved backend endpoint port=${backendPort}`);
+  writeDesktopLogHeader(
+    `${reason} resolved backend endpoint port=${backendPort} lan=${lanAccessActive}`,
+  );
+}
+
+async function reserveBackendEndpoint(reason: string): Promise<void> {
+  if (lanAccessPreference.enabled) {
+    try {
+      await probeBindPort(lanAccessPreference.port, "0.0.0.0");
+      backendPort = lanAccessPreference.port;
+      lanAccessActive = true;
+      lanAccessError = null;
+    } catch (error) {
+      lanAccessActive = false;
+      lanAccessError = `Port ${lanAccessPreference.port} is unavailable: ${formatErrorMessage(error)}`;
+      backendPort = await reserveLoopbackPort();
+    }
+  } else {
+    lanAccessActive = false;
+    lanAccessError = null;
+    backendPort = await reserveLoopbackPort();
+  }
+  publishBackendEndpoint(reason);
+}
+
+async function waitForLanRestartBackendReady(baseUrl: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      waitForBackendWindowReady(baseUrl),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          cancelBackendReadinessWait();
+          reject(new Error("Timed out waiting for backend to restart."));
+        }, LAN_ACCESS_RESTART_READY_TIMEOUT_MS);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function setDesktopLanAccessConfig(rawInput: unknown): Promise<DesktopLanAccessState> {
+  if (lanAccessRestarting) {
+    return {
+      ...getDesktopLanAccessState(),
+      error: "LAN access restart already in progress.",
+    };
+  }
+  if (!rawInput || typeof rawInput !== "object") {
+    return {
+      ...getDesktopLanAccessState(),
+      error: "Invalid LAN access configuration.",
+    };
+  }
+  const input = rawInput as { readonly enabled?: unknown; readonly port?: unknown };
+  if (typeof input.enabled !== "boolean") {
+    return {
+      ...getDesktopLanAccessState(),
+      error: "LAN access enabled flag must be a boolean.",
+    };
+  }
+  const validatedPort =
+    input.port === undefined ? lanAccessPreference.port : validateLanAccessPort(input.port);
+  if (validatedPort === null) {
+    return {
+      ...getDesktopLanAccessState(),
+      error: `Port must be an integer between ${LAN_ACCESS_MIN_PORT} and ${LAN_ACCESS_MAX_PORT}.`,
+    };
+  }
+  const targetEnabled = input.enabled;
+  const targetPort = validatedPort;
+
+  if (
+    targetEnabled === lanAccessPreference.enabled &&
+    targetPort === lanAccessPreference.port &&
+    lanAccessActive === targetEnabled &&
+    lanAccessError === null
+  ) {
+    return getDesktopLanAccessState();
+  }
+
+  // Probe before stopping the live backend so a port conflict never interrupts an active session.
+  if (targetEnabled && !(lanAccessActive && backendPort === targetPort)) {
+    try {
+      await probeBindPort(targetPort, "0.0.0.0");
+    } catch (error) {
+      lanAccessError = `Port ${targetPort} is unavailable: ${formatErrorMessage(error)}`;
+      return getDesktopLanAccessState();
+    }
+  }
+
+  const previousPreference = lanAccessPreference;
+  const previousActive = lanAccessActive;
+  const previousPort = backendPort;
+  const previousAuthToken = backendAuthToken;
+
+  lanAccessRestarting = true;
+  lanAccessError = null;
+  try {
+    if (backendProcess) {
+      deliberateBackendStopChildren.add(backendProcess);
+    }
+    await stopBackendAndWaitForExit();
+
+    backendAuthToken = resolveBackendAuthTokenForLan(targetEnabled);
+    if (targetEnabled) {
+      backendPort = targetPort;
+      lanAccessActive = true;
+    } else {
+      backendPort = await reserveLoopbackPort();
+      lanAccessActive = false;
+    }
+    publishBackendEndpoint("lan-access-switch");
+    startBackend("lifecycle");
+    await waitForLanRestartBackendReady(backendHttpUrl);
+
+    lanAccessPreference = { version: 1, enabled: targetEnabled, port: targetPort };
+    writeLanAccessPreference(lanAccessPreference);
+    lanAccessError = null;
+    return getDesktopLanAccessState();
+  } catch (error) {
+    const failureMessage = formatErrorMessage(error);
+    if (backendProcess) {
+      deliberateBackendStopChildren.add(backendProcess);
+    }
+    await stopBackendAndWaitForExit().catch(() => undefined);
+
+    lanAccessPreference = previousPreference;
+    lanAccessActive = previousActive;
+    backendAuthToken = previousAuthToken;
+    if (previousActive) {
+      try {
+        await probeBindPort(previousPort, "0.0.0.0");
+        backendPort = previousPort;
+      } catch {
+        lanAccessActive = false;
+        backendPort = await reserveLoopbackPort();
+      }
+    } else {
+      backendPort = await reserveLoopbackPort();
+    }
+    publishBackendEndpoint("lan-access-rollback");
+    startBackend("lifecycle");
+    await waitForLanRestartBackendReady(backendHttpUrl).catch(() => undefined);
+
+    lanAccessError = `Failed to apply LAN access settings: ${failureMessage}`;
+    return getDesktopLanAccessState();
+  } finally {
+    lanAccessRestarting = false;
+  }
 }
 
 async function waitForBackendWindowReady(baseUrl: string): Promise<"listening" | "http"> {
@@ -3341,13 +3600,7 @@ function clearUpdatePollTimer(): void {
 // by the install watchdog recovery so polling resumes after a silent install
 // failure instead of staying off until the next app restart.
 function scheduleUpdatePoll(): void {
-  if (updatePollTimer || automaticUpdateActivitySuppressed) {
-    return;
-  }
-  updatePollTimer = setInterval(() => {
-    void checkForUpdates("poll");
-  }, AUTO_UPDATE_POLL_INTERVAL_MS);
-  updatePollTimer.unref();
+  // Auto-updates are disabled in self-hosted mode.
 }
 
 function isExplicitUpdateCheckReason(reason: string): boolean {
@@ -3386,7 +3639,7 @@ function setUpdateState(patch: Partial<DesktopUpdateState>): void {
 }
 
 function shouldEnableAutoUpdates(): boolean {
-  return resolveAutoUpdateDisabledReason() === null;
+  return false;
 }
 
 function isAcceptableUpdateVersion(version: string | null | undefined): boolean {
@@ -3673,20 +3926,7 @@ function markDesktopAppBackgrounded(): void {
 function handleDesktopAppForegrounded(): void {
   clearUpdateBackgroundBlurTimer();
   clearUnreadNotificationBadge();
-  const foregroundedAtMs = Date.now();
-  const backgroundedAtMs = updateBackgroundedAtMs;
   updateBackgroundedAtMs = null;
-  const shouldCheck = shouldCheckForUpdatesOnForeground({
-    checkedAt: updateState.checkedAt,
-    backgroundedAtMs,
-    foregroundedAtMs,
-    minBackgroundDurationMs: AUTO_UPDATE_FOREGROUND_RECHECK_MIN_BACKGROUND_MS,
-    minIntervalMs: AUTO_UPDATE_FOREGROUND_RECHECK_MIN_INTERVAL_MS,
-  });
-  if (!shouldCheck) {
-    return;
-  }
-  void checkForUpdates("foreground");
 }
 
 /**
@@ -4226,13 +4466,14 @@ async function configureAutoUpdater(): Promise<void> {
     ),
     enabled,
     status: enabled ? "idle" : "disabled",
-    releaseUrl,
+    releaseUrl: enabled ? releaseUrl : null,
   });
-  processInstallMarkerOnStartup();
   if (!enabled) {
     configuredUpdaterCacheDirName = null;
+    updaterConfigured = false;
     return;
   }
+  processInstallMarkerOnStartup();
   const { autoUpdater, BaseUpdater } = await loadElectronUpdater();
   if (isQuitting) {
     return;
@@ -4652,26 +4893,10 @@ async function startCuaHost(options?: { readonly deferLifecycle?: boolean }): Pr
   }
 }
 
-declare const __SYNARA_STABLE_ACCOUNT_URL__: string;
-declare const __SYNARA_STABLE_ACCOUNT_ISSUER__: string;
-
 function backendEnv(): NodeJS.ProcessEnv {
   const servedStaticRoot = resolveServedStaticRoot();
   const migrationSourceDigest = embeddedDesktopMigrationRuntimeSourceDigest();
   const migrationDivergenceConsent = migrationConsentHandoff.take();
-  const stableAccountUrl =
-    app.isPackaged && !isSourceDesktopBuild && desktopFlavor === "production"
-      ? __SYNARA_STABLE_ACCOUNT_URL__
-      : "";
-  const userAccountUrl = process.env.SYNARA_ACCOUNT_URL?.trim();
-  const accountUrl = userAccountUrl || stableAccountUrl || desktopIdentity.defaultAccountUrl;
-  // The built-in issuer belongs to the built-in address only: an operator who
-  // points the app elsewhere supplies that service's issuer themselves.
-  const accountIssuer = userAccountUrl
-    ? process.env.SYNARA_ACCOUNT_ISSUER?.trim()
-    : stableAccountUrl
-      ? __SYNARA_STABLE_ACCOUNT_ISSUER__
-      : undefined;
   const env: NodeJS.ProcessEnv = {
     ...resolveBrowserHostPipeBackendEnv(
       process.env,
@@ -4694,17 +4919,12 @@ function backendEnv(): NodeJS.ProcessEnv {
     [SYNARA_DESKTOP_BUNDLE_ID_ENV]: desktopIdentity.bundleId,
     SYNARA_MODE: "desktop",
     SYNARA_NO_BROWSER: "1",
+    SYNARA_HOST: lanAccessActive ? "0.0.0.0" : "127.0.0.1",
     SYNARA_PORT: String(backendPort),
     SYNARA_HOME: BASE_DIR,
     SYNARA_AUTH_TOKEN: backendAuthToken,
     SYNARA_DESKTOP_SHUTDOWN_TOKEN: DESKTOP_BACKEND_SHUTDOWN_TOKEN,
-    // Packaged launches supply their account authority without shell setup.
-    ...(accountUrl ? { SYNARA_ACCOUNT_URL: accountUrl } : {}),
-    // Always set: an inherited issuer must never alias an address it was not given for.
-    SYNARA_ACCOUNT_ISSUER: (accountUrl && accountIssuer) || "",
-    ...(stableAccountUrl && process.env.SYNARA_REMOTE_CONNECTIONS === undefined
-      ? { SYNARA_REMOTE_CONNECTIONS: "1" }
-      : {}),
+    ...(lanAccessActive ? { SYNARA_ALLOW_INSECURE_REMOTE: "1" } : {}),
     ...(app.isPackaged
       ? {
           SYNARA_CLOUDFLARED_PATH: Path.join(
@@ -4717,6 +4937,12 @@ function backendEnv(): NodeJS.ProcessEnv {
         ? { SYNARA_CLOUDFLARED_PATH: process.env.SYNARA_CLOUDFLARED_PATH }
         : {}),
   };
+  delete env.SYNARA_ACCOUNT_URL;
+  delete env.SYNARA_ACCOUNT_ISSUER;
+  delete env.SYNARA_REMOTE_CONNECTIONS;
+  if (!lanAccessActive) {
+    delete env.SYNARA_ALLOW_INSECURE_REMOTE;
+  }
   // The backend runs the same login-shell probe at startup and does not begin listening
   // until it returns, so an unmarked child serializes a second ~1s hydration behind ours.
   // Written explicitly in both directions: an inherited marker must never suppress a
@@ -5425,7 +5651,9 @@ function startBackend(trigger: BackendStartTrigger = "lifecycle"): void {
   });
 
   child.on("error", (error) => {
-    if (!isQuitting) productAnalytics.trackReliability({ code: "backend.spawn_failed" });
+    if (!isQuitting && !lanAccessRestarting) {
+      productAnalytics.trackReliability({ code: "backend.spawn_failed" });
+    }
     startupHealthMonitor.abort();
     if (backendListeningDetector === listeningDetector) {
       listeningDetector.fail(error);
@@ -5436,13 +5664,16 @@ function startBackend(trigger: BackendStartTrigger = "lifecycle"): void {
     }
     closeBackendSession(`pid=${child.pid ?? "unknown"} error=${error.message}`);
     lastBackendFailureDetail = error.message;
-    scheduleBackendRestart(error.message);
+    if (!lanAccessRestarting && !deliberateBackendStopChildren.has(child)) {
+      scheduleBackendRestart(error.message);
+    }
   });
 
   child.on("exit", (code, signal) => {
     startupHealthMonitor.abort();
     // Output can drain after a failed stop has restored the app's running state.
-    const expectedExit = isQuitting;
+    const isDeliberateStop = deliberateBackendStopChildren.has(child);
+    const expectedExit = isQuitting || isDeliberateStop || lanAccessRestarting;
     if (backendListeningDetector === listeningDetector) {
       listeningDetector.fail(
         new Error(
@@ -5458,7 +5689,7 @@ function startBackend(trigger: BackendStartTrigger = "lifecycle"): void {
       closeBackendSession(
         `pid=${child.pid ?? "unknown"} code=${code ?? "null"} signal=${signal ?? "null"}`,
       );
-      if (isQuitting) return;
+      if (isQuitting || isDeliberateStop || lanAccessRestarting) return;
       const startupBlock = startupBlockDetector.read();
       if (startupBlock) {
         handleBackendStartupBlock(startupBlock);
@@ -6137,6 +6368,22 @@ function registerIpcHandlers(waitForBrowserSessionReady?: () => Promise<void>): 
       ? getKeepAwakeController().setRemoteAccessAllowed(rawAllowed)
       : getKeepAwakeController().getState(),
   );
+
+  ipcMain.removeHandler(IPC.lanAccess.getState);
+  ipcMain.handle(IPC.lanAccess.getState, async (event) => {
+    if (!isMainRendererIpc(event)) {
+      throw new Error("Unauthorized LAN access IPC caller");
+    }
+    return getDesktopLanAccessState();
+  });
+
+  ipcMain.removeHandler(IPC.lanAccess.setConfig);
+  ipcMain.handle(IPC.lanAccess.setConfig, async (event, rawInput: unknown) => {
+    if (!isMainRendererIpc(event)) {
+      throw new Error("Unauthorized LAN access IPC caller");
+    }
+    return setDesktopLanAccessConfig(rawInput);
+  });
 
   ipcMain.removeHandler(IPC.customTitleBarRelaunch);
   ipcMain.handle(IPC.customTitleBarRelaunch, async () => {
@@ -7132,7 +7379,7 @@ function startEarlyBackendIfEligible(): void {
       readyPromise.then(resolve, () => undefined);
     };
   });
-  backendAuthToken = Crypto.randomBytes(24).toString("hex");
+  backendAuthToken = resolveBackendAuthTokenForLan(lanAccessPreference.enabled);
   desktopStartupBlockedForDatabaseRestore = false;
   earlyBackendPreparedPromise = Promise.all([
     reserveBackendEndpoint("early-bootstrap"),
@@ -7176,7 +7423,7 @@ async function bootstrap(browserNetworkGuardReady: Promise<void>): Promise<void>
       return;
     }
 
-    backendAuthToken = Crypto.randomBytes(24).toString("hex");
+    backendAuthToken = resolveBackendAuthTokenForLan(lanAccessPreference.enabled);
   }
 
   browserSessionRestore = new BrowserSessionRestore(

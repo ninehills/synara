@@ -3,6 +3,7 @@ import { ProjectionPendingInteractionRepositoryLive } from "./persistence/Layers
 import { ProjectionTurnRepositoryLive } from "./persistence/Layers/ProjectionTurns";
 import { ProviderSessionRuntimeRepositoryLive } from "./persistence/Layers/ProviderSessionRuntime";
 import http from "node:http";
+import https from "node:https";
 
 import type { ServerSettingsError } from "@synara/contracts";
 import { Effect, Exit, FileSystem, Layer, Path, Schema, Scope, ServiceMap } from "effect";
@@ -230,13 +231,32 @@ export const createEffectServer = Effect.fn(function* (
   yield* readiness.markPushBusReady;
   yield* readiness.markKeybindingsReady;
 
-  let nodeServer: http.Server | null = null;
+  let nodeServer: http.Server | https.Server | null = null;
   patchBunWebSocketCloseEventCompatibility();
   // Keep embedded/test callers safe if they construct ServerConfig without
   // passing through the CLI's loopback-default resolution.
   const listenOptions = { host: config.host ?? "127.0.0.1", port: config.port };
+  const fileSystem = yield* FileSystem.FileSystem;
+  const tlsCredentials = config.tls
+    ? {
+        cert: yield* fileSystem
+          .readFileString(config.tls.certPath)
+          .pipe(
+            Effect.mapError(
+              (cause) => new ServerLifecycleError({ operation: "readTlsCert", cause }),
+            ),
+          ),
+        key: yield* fileSystem
+          .readFileString(config.tls.keyPath)
+          .pipe(
+            Effect.mapError(
+              (cause) => new ServerLifecycleError({ operation: "readTlsKey", cause }),
+            ),
+          ),
+      }
+    : undefined;
   const httpServer = yield* makeBoundedNodeHttpServer(() => {
-    nodeServer = http.createServer();
+    nodeServer = tlsCredentials ? https.createServer(tlsCredentials) : http.createServer();
     return nodeServer;
   }, listenOptions).pipe(
     Effect.mapError((cause) => new ServerLifecycleError({ operation: "httpServerListen", cause })),

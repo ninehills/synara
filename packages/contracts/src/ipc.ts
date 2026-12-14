@@ -88,6 +88,7 @@ import type {
   AuthClientSession,
   AuthCreatePairingCredentialInput,
   AuthLogoutResult,
+  AuthNetworkEndpointsResult,
   AuthPairingCredentialResult,
   AuthPairingLink,
   AuthRevokeClientSessionInput,
@@ -923,6 +924,19 @@ export interface DesktopKeepAwakeState {
   onBattery: boolean;
 }
 
+export interface DesktopLanAccessState {
+  readonly enabled: boolean;
+  readonly port: number;
+  readonly active: boolean;
+  readonly restarting: boolean;
+  readonly error: string | null;
+}
+
+export interface DesktopLanAccessUpdateInput {
+  readonly enabled: boolean;
+  readonly port?: number;
+}
+
 /**
  * "beta" is retired: no build offers it, and readers fall back to the default
  * icon. It stays decodable so saved settings that still hold it keep loading.
@@ -1200,6 +1214,10 @@ export interface DesktopBridge {
     getState: () => Promise<DesktopKeepAwakeState>;
     setEnabled: (enabled: boolean) => Promise<DesktopKeepAwakeState>;
     setRemoteAccessAllowed: (allowed: boolean) => Promise<DesktopKeepAwakeState>;
+  };
+  lanAccess?: {
+    getState: () => Promise<DesktopLanAccessState>;
+    setConfig: (input: DesktopLanAccessUpdateInput) => Promise<DesktopLanAccessState>;
   };
   /**
    * Live desktop frames from the native computer frame tap, desktop app only.
@@ -1496,6 +1514,7 @@ export interface NativeApi {
     getSettings: () => Promise<ServerGetSettingsResult>;
     updateSettings: (input: ServerUpdateSettingsInput) => Promise<ServerUpdateSettingsResult>;
     getAuthSession: () => Promise<AuthSessionState>;
+    getAuthNetworkEndpoints?: () => Promise<AuthNetworkEndpointsResult>;
     bootstrapAuth: (input: AuthBootstrapInput) => Promise<AuthBootstrapResult>;
     bootstrapBearerAuth: (input: AuthBootstrapInput) => Promise<AuthBearerBootstrapResult>;
     issueAuthWebSocketToken: () => Promise<AuthWebSocketTokenResult>;

@@ -14,7 +14,7 @@ export type SshRuntimeArch = (typeof SSH_RUNTIME_ARCHES)[number];
 /** Upper bound for a downloaded or uploaded runtime archive. */
 export const SSH_RUNTIME_MAX_BYTES = 512 * 1024 * 1024;
 
-const RELEASE_REPOSITORY = "Emanuele-web04/synara";
+export const SSH_RUNTIME_BASE_URL_ENV_NAME = "SYNARA_SSH_RUNTIME_BASE_URL";
 
 /** Map `uname -m` to a runtime architecture, or undefined when none is published. */
 export function sshRuntimeArch(machine: string): SshRuntimeArch | undefined {
@@ -38,7 +38,13 @@ export function sshRuntimeAssetName(
   return `synara-ssh-runtime-${version}-${platform}-${arch}.tar.gz`;
 }
 
-/** The GitHub release that shipped this desktop version carries its runtime and checksum. */
-export function sshRuntimeReleaseUrl(version: string, assetName: string): string {
-  return `https://github.com/${RELEASE_REPOSITORY}/releases/download/v${version}/${assetName}`;
+/** Optional operator-configured base URL carrying self-hosted SSH runtime archives. */
+export function sshRuntimeReleaseUrl(
+  version: string,
+  assetName: string,
+  baseUrl: string | undefined = process.env[SSH_RUNTIME_BASE_URL_ENV_NAME],
+): string | undefined {
+  const normalized = baseUrl?.trim().replace(/\/+$/, "");
+  if (!normalized) return undefined;
+  return `${normalized}/v${version}/${assetName}`;
 }

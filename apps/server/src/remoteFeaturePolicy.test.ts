@@ -18,40 +18,19 @@ import {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("Stable remote activation", () => {
-  it("requires an explicit opt-in even with a configured account origin", () => {
+  it("allows remote connections without cloud account URL or opt-in on Node 24", () => {
     vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_PRODUCTION_BUNDLE_ID);
     vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", undefined);
-    vi.stubEnv("SYNARA_ACCOUNT_URL", "https://account.example.test");
+    vi.stubEnv("SYNARA_ACCOUNT_URL", undefined);
+    const supportedRuntime = !process.versions.bun && process.versions.node.startsWith("24.");
     expect(remoteConnectionsUnavailableReason()).toBe(
-      "Remote connections are unavailable in Stable.",
+      supportedRuntime ? undefined : "Remote connections require the Node 24 server runtime.",
     );
-    expect(accountLiveActivityEnabled()).toBe(false);
-  });
-
-  it.each([
-    undefined,
-    "not-a-url",
-    "http://account.example.test",
-    "https://user:pass@account.example.test",
-    "https://account.example.test/api/v1",
-    "https://account.example.test/?org=one",
-    "https://account.example.test/#account",
-    "https://account.example.test?",
-    "https://account.example.test#",
-  ])("rejects a missing or invalid account origin: %s", (accountUrl) => {
-    vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_PRODUCTION_BUNDLE_ID);
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    vi.stubEnv("SYNARA_ACCOUNT_URL", accountUrl);
-    expect(remoteConnectionsUnavailableReason()).toBe(
-      "Remote connections are unavailable in Stable.",
-    );
-    expect(accountLiveActivityEnabled()).toBe(false);
+    expect(accountLiveActivityEnabled()).toBe(supportedRuntime);
   });
 
   it("keeps Remote suspended when a retired data import left a reconnect marker", () => {
     vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_PRODUCTION_BUNDLE_ID);
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    vi.stubEnv("SYNARA_ACCOUNT_URL", "https://account.example.test");
     const stateDir = mkdtempSync(join(tmpdir(), "synara-import-suspension-"));
     try {
       writeFileSync(join(stateDir, REMOTE_IMPORT_SUSPENSION_FILE), "{}");
@@ -69,8 +48,6 @@ describe("Stable remote activation", () => {
 
   it("allows the configured Stable host only on the supported runtime", () => {
     vi.stubEnv("SYNARA_DESKTOP_BUNDLE_ID", SYNARA_PRODUCTION_BUNDLE_ID);
-    vi.stubEnv("SYNARA_REMOTE_CONNECTIONS", "1");
-    vi.stubEnv("SYNARA_ACCOUNT_URL", "https://account.example.test");
     const supportedRuntime = !process.versions.bun && process.versions.node.startsWith("24.");
     expect(remoteConnectionsUnavailableReason()).toBe(
       supportedRuntime ? undefined : "Remote connections require the Node 24 server runtime.",

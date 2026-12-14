@@ -25,6 +25,7 @@ import type { SshHostRuntime } from "../hostConnections/sshHostRuntime";
 
 import {
   listSshHosts,
+  localSshAccountBinding,
   newSshRoute,
   sshControllerEnabled,
   sshScopeKey,
@@ -113,15 +114,16 @@ export function makeRemoteAccessManagement(
     const account = await readAccountFile(
       accountStateDirectory(options.config.baseDir, options.config.devUrl),
     );
-    if (!account?.userId || !account.organizationId)
-      throw new Error("Sign in to manage remote access");
     const local = await Effect.runPromise(options.environment.getDescriptor);
-    const binding: RemoteAccountBinding = {
-      controllerEnvironmentId: local.environmentId,
-      accountAuthority: accountApiIssuer(account.accountUrl),
-      userId: account.userId,
-      organizationId: account.organizationId,
-    };
+    const binding: RemoteAccountBinding =
+      account?.userId && account.organizationId
+        ? {
+            controllerEnvironmentId: local.environmentId,
+            accountAuthority: accountApiIssuer(account.accountUrl),
+            userId: account.userId,
+            organizationId: account.organizationId,
+          }
+        : localSshAccountBinding(local.environmentId);
     return { account, local, binding };
   };
   return async (request, signal) => {
@@ -223,6 +225,9 @@ export function makeRemoteAccessManagement(
       } finally {
         sshSetups.delete(key);
       }
+    }
+    if (!account?.userId || !account.organizationId) {
+      throw new Error("Sign in to manage remote access");
     }
     if (request.operation === "device-info" || request.operation === "redeem-code")
       assertRecoveryGeneration(generation);
@@ -333,6 +338,7 @@ export function makeRemoteAccessManagement(
         const current = await readContext();
         assertRecoveryGeneration(generation);
         if (
+          !current.account ||
           current.account.accountUrl !== account.accountUrl ||
           JSON.stringify(current.binding) !== bindingKey
         )

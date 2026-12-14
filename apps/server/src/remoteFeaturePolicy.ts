@@ -9,23 +9,8 @@ export const REMOTE_IMPORT_SUSPENSION_FILE = "remote-suspended-after-import.json
 const REMOTE_V2_QUALIFIED = true;
 
 export function remoteConnectionsUnavailableReason(stateDir?: string): string | undefined {
-  const flavor = desktopFlavorFromBundleId(process.env.SYNARA_DESKTOP_BUNDLE_ID);
-  if (flavor === "production") {
-    // Stable needs both an explicit opt-in and a configured HTTPS account origin.
-    const configuredAccountUrl = resolveConfiguredAccountUrl({});
-    const accountUrl = configuredAccountUrl ? URL.parse(configuredAccountUrl) : null;
-    if (
-      process.env.SYNARA_REMOTE_CONNECTIONS !== "1" ||
-      accountUrl?.protocol !== "https:" ||
-      (configuredAccountUrl !== accountUrl.origin &&
-        configuredAccountUrl !== `${accountUrl.origin}/`)
-    )
-      return "Remote connections are unavailable in Stable.";
-  }
   if (process.versions.bun || Number(process.versions.node.split(".")[0]) !== 24)
     return "Remote connections require the Node 24 server runtime.";
-  if (flavor === "unknown" && process.env.SYNARA_REMOTE_CONNECTIONS !== "1")
-    return "Set SYNARA_REMOTE_CONNECTIONS=1 to opt in to remote connections.";
   if (stateDir && existsSync(join(stateDir, REMOTE_IMPORT_SUSPENSION_FILE)))
     return "Reconnect this installation after the data import.";
   if (!REMOTE_V2_QUALIFIED)

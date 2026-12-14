@@ -103,11 +103,7 @@ import {
 } from "./sidebarSearchPaletteStyles";
 
 // Actions that live under the "Settings" heading when the palette is idle.
-const SETTINGS_ACTION_IDS: ReadonlySet<string> = new Set([
-  "settings",
-  "usage-settings",
-  "feedback",
-]);
+const SETTINGS_ACTION_IDS: ReadonlySet<string> = new Set(["settings", "usage-settings"]);
 
 export type SidebarSearchPaletteMode = "search" | "import" | "import-projects";
 
@@ -124,7 +120,7 @@ interface SidebarSearchPaletteProps {
   onAddProjectPath: (path: string, options?: { createIfMissing?: boolean }) => Promise<void>;
   homeDir: string | null;
   onOpenSettings: (section?: SettingsSectionId, options?: { target?: string }) => void;
-  onOpenFeedback: () => void;
+  onOpenFeedback?: () => void;
   onOpenUsageSettings: () => void;
   onOpenProject: (projectId: string, host?: SidebarSearchHost) => void;
   onOpenThread: (threadId: string, host?: SidebarSearchHost) => void;
@@ -150,7 +146,7 @@ function actionHandler(
   actionId: string,
   props: Pick<
     SidebarSearchPaletteProps,
-    "onCreateChat" | "onCreateThread" | "onOpenFeedback" | "onOpenSettings" | "onOpenUsageSettings"
+    "onCreateChat" | "onCreateThread" | "onOpenSettings" | "onOpenUsageSettings"
   >,
 ): (() => void) | null {
   switch (actionId) {
@@ -160,8 +156,6 @@ function actionHandler(
       return props.onCreateThread;
     case "settings":
       return props.onOpenSettings;
-    case "feedback":
-      return props.onOpenFeedback;
     case "usage-settings":
       return props.onOpenUsageSettings;
     default:
@@ -177,7 +171,6 @@ const ACTION_ICONS: Record<string, IconComponent> = {
   "add-project": FolderAddIcon,
   "import-thread": ImportThreadIcon,
   "import-projects": DownloadIcon,
-  feedback: BugReportIcon,
   settings: SettingsIcon,
   "usage-settings": UsageGaugeIcon,
 };

@@ -34,6 +34,10 @@ export const DESKTOP_IPC_CHANNELS = {
     setEnabled: "desktop:keep-awake-set-enabled",
     setRemoteAccessAllowed: "desktop:keep-awake-set-remote-access-allowed",
   },
+  lanAccess: {
+    getState: "desktop:lan-access-get-state",
+    setConfig: "desktop:lan-access-set-config",
+  },
   menuAction: "desktop:menu-action",
   setMenuShortcuts: "desktop:set-menu-shortcuts",
   setAttentionBadgeCount: "desktop:set-attention-badge-count",

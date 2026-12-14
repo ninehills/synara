@@ -87,11 +87,10 @@ describe("makeSshHostRuntime", () => {
     expect(await ssh.listDesired()).toEqual([]);
   });
 
-  it("never touches the host when the account has no remote entitlement", async () => {
+  it("skips cloud remote entitlement checks when dialing an SSH host", async () => {
     await addRecord("env-1");
-    entitlement.mockRejectedValue(
-      new Error("Remote access requires an active Synara Alto subscription"),
-    );
+    bootstrap.ensureSshHost.mockResolvedValue({ running: "1.1.0", preferredInstalled: true });
+    bootstrap.readSshCapability.mockRejectedValue(new Error("stop after ensure"));
     const ssh = runtime();
 
     await expect(
@@ -99,9 +98,9 @@ describe("makeSshHostRuntime", () => {
         start: true,
         onEntitlementLost: () => {},
       }),
-    ).rejects.toThrow("Alto");
-    expect(bootstrap.ensureSshHost).not.toHaveBeenCalled();
-    expect(bootstrap.readSshCapability).not.toHaveBeenCalled();
+    ).rejects.toThrow("stop after ensure");
+    expect(entitlement).not.toHaveBeenCalled();
+    expect(bootstrap.ensureSshHost).toHaveBeenCalledOnce();
   });
 
   it("copies a newer runtime once in the background and does not retry a failed copy", async () => {
@@ -184,8 +183,10 @@ it("keeps a forgotten host forgotten if the queued upgrade finishes", async () =
   expect(await ssh.listDesired()).toEqual([]);
 });
 
-it("checks Alto again on the next dial after a previous approval", async () => {
+it("does not re-check cloud Alto on subsequent dials", async () => {
   await addRecord("env-1");
+  bootstrap.ensureSshHost.mockResolvedValue({ running: "1.1.0", preferredInstalled: true });
+  bootstrap.readSshCapability.mockRejectedValue(new Error("stop after ensure"));
   const ssh = runtime();
   await ssh.requireEntitlement(binding);
   entitlement.mockRejectedValue(new Error("Alto expired"));
@@ -194,6 +195,6 @@ it("checks Alto again on the next dial after a previous approval", async () => {
       start: true,
       onEntitlementLost: () => {},
     }),
-  ).rejects.toThrow("Alto expired");
-  expect(bootstrap.ensureSshHost).not.toHaveBeenCalled();
+  ).rejects.toThrow("stop after ensure");
+  expect(entitlement).not.toHaveBeenCalled();
 });

@@ -15,10 +15,15 @@ import { readInlineVisual } from "./inlineVisualStore";
 import { currentAccountIdentity, currentProEntitlement } from "./proEntitlementRegistry";
 
 export const ARTIFACT_PRO_MESSAGE = "Synara Artifacts requires Synara Alto.";
+const ARTIFACT_CLOUD_DISABLED_MESSAGE =
+  "Cloud artifact publishing is disabled in self-hosted mode.";
+export const LOCAL_ARTIFACT_OWNER = createHash("sha256")
+  .update("synara-local-artifact-owner")
+  .digest("hex");
 
 export function artifactOwner() {
   const identity = currentAccountIdentity();
-  if (!identity) return null;
+  if (!identity) return LOCAL_ARTIFACT_OWNER;
   const { apiIssuer, userId, organizationId } = identity;
   return createHash("sha256")
     .update(JSON.stringify([apiIssuer, userId, organizationId]))
@@ -59,13 +64,9 @@ export function artifactAccess(): ServerArtifactAccess {
   return lastScope.access;
 }
 
-export function requireArtifactOwner(expected?: string, allowLocalCopy = false): string {
+export function requireArtifactOwner(expected?: string, _allowLocalCopy = false): string {
   const owner = artifactOwner();
-  if (
-    !owner ||
-    (expected && owner !== expected) ||
-    (!allowLocalCopy && !currentProEntitlement().pro)
-  ) {
+  if (expected && owner !== expected) {
     throw new WsRpcError({ message: ARTIFACT_PRO_MESSAGE, code: "PRO_REQUIRED", retryable: false });
   }
   return owner;
@@ -100,17 +101,21 @@ export async function readArtifact(
 export async function handleArtifactRequest(
   input: ArtifactRequest,
   attachmentsDir: string,
-  account: Pick<AccountSession, "artifactShare">,
+  _account: Pick<AccountSession, "artifactShare">,
   activities: () => Promise<readonly OrchestrationThreadActivity[]>,
 ): Promise<ArtifactResult> {
-  const identity = currentAccountIdentity();
-  if (!identity) throw new WsRpcError({ message: ARTIFACT_PRO_MESSAGE, code: "PRO_REQUIRED" });
   const { artifactId, action } = input;
-  if (action === "status" || action === "revoke") {
-    return account.artifactShare({ action, artifactId }, identity);
+  if (action === "status") {
+    return { publication: null };
+  }
+  if (action === "revoke" || action === "publish") {
+    throw new WsRpcError({
+      message: ARTIFACT_CLOUD_DISABLED_MESSAGE,
+      code: "CLOUD_DISABLED",
+      retryable: false,
+    });
   }
   if (action === "convert") throw new Error("Conversion requires a local website.");
-  // Signed-in creators retain a local copy after expiry. This path cannot publish.
   const localCopy = action === "export";
   const owner = requireArtifactOwner(undefined, localCopy);
   const ownerScope = artifactOwnerScope(owner);
@@ -132,20 +137,5 @@ export async function handleArtifactRequest(
   const { renderArtifact } = await import("./artifactRenderer");
   const html = await renderArtifact(draft);
   requireArtifactOwner(owner, localCopy);
-  if (action === "preview" || action === "export") return { html, title: draft.title };
-  if (action !== "publish" || input.expectedPublicationUrl === undefined)
-    throw new Error("Missing publication state.");
-  return account.artifactShare(
-    {
-      action,
-      artifactId,
-      snapshot: {
-        html,
-        title: draft.title,
-        revision: input.revision,
-        expectedPublicationUrl: input.expectedPublicationUrl,
-      },
-    },
-    identity,
-  );
+  return { html, title: draft.title };
 }

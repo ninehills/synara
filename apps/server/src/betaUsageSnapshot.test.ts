@@ -64,7 +64,7 @@ const seed = Effect.gen(function* () {
 });
 
 describe("writeBetaUsageSnapshot", () => {
-  it("writes last-24h counts atomically with private permissions", async () => {
+  it("is a no-op in self-hosted mode and writes no diagnostics files", async () => {
     const root = makeRoot();
     await run(
       Effect.gen(function* () {
@@ -72,48 +72,17 @@ describe("writeBetaUsageSnapshot", () => {
         yield* writeBetaUsageSnapshot(root);
       }),
     );
-    const file = join(root, "diagnostics", BETA_USAGE_SNAPSHOT_FILE_NAME);
-    const snapshot = JSON.parse(readFileSync(file, "utf8"));
-    expect(snapshot.v).toBe(1);
-    expect(snapshot).not.toHaveProperty("turnBreakdown");
-    expect(typeof snapshot.generatedAt).toBe("string");
-    expect(snapshot).not.toHaveProperty("providers");
-    expect(snapshot.projects).toBe(1); // deleted project excluded
-    expect(snapshot.activeThreads).toBe(3); // stale turn's thread still counted
-    // Atomic: no temp files left behind, private mode.
-    expect(readdirSync(join(root, "diagnostics"))).toEqual([BETA_USAGE_SNAPSHOT_FILE_NAME]);
-    if (process.platform !== "win32") {
-      expect(statSync(file).mode & 0o777).toBe(0o600);
-    }
-  });
-
-  it("succeeds on an empty database", async () => {
-    const root = makeRoot();
-    await run(writeBetaUsageSnapshot(root));
-    const snapshot = JSON.parse(
-      readFileSync(join(root, "diagnostics", BETA_USAGE_SNAPSHOT_FILE_NAME), "utf8"),
-    );
-    expect(snapshot).not.toHaveProperty("providers");
-    expect(snapshot.projects).toBe(0);
-    expect(snapshot.activeThreads).toBe(0);
+    expect(readdirSync(root)).toEqual([]);
   });
 });
 
 describe("bundle gate", () => {
-  it("main.ts starts the snapshot job only for the Remote bundle id", () => {
+  it("main.ts does not start the beta usage snapshot job", () => {
     const mainSource = readFileSync(
       join(dirname(fileURLToPath(import.meta.url)), "main.ts"),
       "utf8",
     );
-    // The job is invoked inside the Remote bundle-id branch, not
-    // unconditionally. The gate sits in the few lines directly above the call,
-    // so anchor on the call site itself.
-    const callIndex = mainSource.lastIndexOf("startBetaUsageSnapshotJob");
-    expect(callIndex).toBeGreaterThan(0);
-    const gate = mainSource.slice(callIndex - 200, callIndex + 100);
-    expect(gate).toContain(
-      "if (process.env[SYNARA_DESKTOP_BUNDLE_ID_ENV] === SYNARA_REMOTE_BUNDLE_ID) {",
-    );
+    expect(mainSource).not.toContain("startBetaUsageSnapshotJob(");
     expect(mainSource).not.toContain("SYNARA_BETA_BUNDLE_ID");
   });
 });

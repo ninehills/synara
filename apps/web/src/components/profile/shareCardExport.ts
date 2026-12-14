@@ -10,13 +10,12 @@ import { readNativeApi } from "~/nativeApi";
 
 export { downloadBlob } from "~/lib/browserDownload";
 
-const SHARE_BRAND_HANDLE = "@trySynara";
-export const SHARE_TWEET_TEXT = `Just checking my ${SHARE_BRAND_HANDLE} dev stats. Absolute masterpiece of an IDE.`;
-const SHARE_URL = "https://trysynara.com";
+export const SHARE_TWEET_TEXT = "Just checking my Synara dev stats.";
+const SHARE_URL = "";
 
 export type ShareTarget = "x" | "linkedin" | "reddit";
 
-/** What a share links to: the user's public profile page when they have one, the bare site otherwise. */
+/** What a share links to: the user's public profile page when they have one. */
 export function shareLinkUrl(publicProfileUrl: string | null): string {
   return publicProfileUrl ?? SHARE_URL;
 }

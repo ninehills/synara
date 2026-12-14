@@ -1053,11 +1053,6 @@ export function useComposerSlashCommands(input: {
         runExportSlashCommand();
         return true;
       }
-      if (slashInvocation.command === "feedback") {
-        editorActions.clearComposerSlashDraft();
-        openFeedbackDialog();
-        return true;
-      }
       if (slashInvocation.command === "review") {
         if (selectedProvider === "codex") {
           const normalizedArgs = slashInvocation.args.trim().toLowerCase();
@@ -1343,16 +1338,6 @@ export function useComposerSlashCommands(input: {
         editorActions.setComposerHighlightedItemId(null);
         runExportSlashCommand();
         editorActions.scheduleComposerFocus();
-        return;
-      }
-
-      if (item.command === "feedback") {
-        const applied = clearSlashCommandFromComposer();
-        if (!wasPromptReplacementApplied(applied)) {
-          return;
-        }
-        editorActions.setComposerHighlightedItemId(null);
-        openFeedbackDialog();
         return;
       }
 

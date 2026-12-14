@@ -191,8 +191,8 @@ describe("display derivations", () => {
   });
 
   it("builds the public profile URL from the handle", () => {
-    expect(publicProfileUrl("ada")).toBe("https://trysynara.com/@ada");
-    expect(publicProfileDisplayUrl("ada")).toBe("trysynara.com/@ada");
+    expect(publicProfileUrl("ada")).toBe("http://127.0.0.1/@ada");
+    expect(publicProfileDisplayUrl("ada")).toBe("127.0.0.1/@ada");
   });
 
   it("uses the trial origin for opening, copying and sharing a public profile", () => {
@@ -208,7 +208,7 @@ describe("display derivations", () => {
     {
       profile: { handle: "ada", public: true },
       available: true,
-      expected: "https://trysynara.com/@ada",
+      expected: "http://127.0.0.1/@ada",
     },
     { profile: { handle: "ada", public: true }, available: false, expected: null },
     { profile: { handle: "ada", public: true }, available: undefined, expected: null },

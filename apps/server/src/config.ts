@@ -40,10 +40,15 @@ export function normalizeHttpsPublicOrigin(publicUrl: URL): URL | null {
   return new URL(publicUrl.origin);
 }
 
+export interface ServerTlsConfig {
+  readonly certPath: string;
+  readonly keyPath: string;
+}
+
 export function remoteAccessPolicyError(
   config: Pick<
     ServerConfigShape,
-    "host" | "authToken" | "devUrl" | "publicUrl" | "allowInsecureRemote"
+    "host" | "authToken" | "devUrl" | "publicUrl" | "allowInsecureRemote" | "tls"
   >,
 ): string | null {
   const isRemoteBind = !isLoopbackHost(config.host);
@@ -60,8 +65,8 @@ export function remoteAccessPolicyError(
   if (config.devUrl) {
     return "Remote server binds cannot be combined with VITE_DEV_SERVER_URL/--dev-url yet; use a loopback host for development or run the built web UI for remote access.";
   }
-  if (isRemoteBind && !config.publicUrl && !config.allowInsecureRemote) {
-    return "Refusing plaintext remote access. Configure an HTTPS reverse-proxy origin with SYNARA_PUBLIC_URL/--public-url, or explicitly accept unencrypted LAN traffic with SYNARA_ALLOW_INSECURE_REMOTE/--allow-insecure-remote.";
+  if (isRemoteBind && !config.publicUrl && !config.tls && !config.allowInsecureRemote) {
+    return "Refusing plaintext remote access. Configure an HTTPS reverse-proxy origin with SYNARA_PUBLIC_URL/--public-url, configure TLS with SYNARA_TLS_CERT/--tls-cert and SYNARA_TLS_KEY/--tls-key, or explicitly accept unencrypted LAN traffic with SYNARA_ALLOW_INSECURE_REMOTE/--allow-insecure-remote.";
   }
   return null;
 }
@@ -104,6 +109,7 @@ export interface ServerConfigShape extends ServerDerivedPaths {
   readonly staticDir: string | undefined;
   readonly devUrl: URL | undefined;
   readonly publicUrl: URL | undefined;
+  readonly tls?: ServerTlsConfig | undefined;
   readonly sshForwardPort?: number | undefined;
   readonly allowInsecureRemote: boolean;
   // Trusted operator rollout interlock; never supplied by a client request.

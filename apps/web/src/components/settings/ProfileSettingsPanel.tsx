@@ -76,11 +76,6 @@ export function ProfileSettingsPanel() {
 
   const coreQuery = useQuery(serverProfileStatsQueryOptions());
   const tokenQuery = useQuery(serverProfileTokenStatsQueryOptions());
-  const { me, profileSyncEnabled } = useAccount();
-  // Account-first for signed-in users: the synced cross-device view is the
-  // primary one; the device view is the drill-down. Signed out there is no
-  // account, so the state is moot (the render below pins "device").
-  const [scope, setScope] = useState<StatsScope>("account");
 
   if (coreQuery.isPending) {
     return <ProfileSkeleton />;
@@ -103,10 +98,9 @@ export function ProfileSettingsPanel() {
       stats={coreQuery.data}
       tokenStats={tokenQuery.data ?? null}
       tokensPending={tokenQuery.isPending}
-      userId={me?.id ?? null}
-      // Signed out: no toggle, the device view is the whole panel.
-      scope={profileSyncEnabled && me ? scope : "device"}
-      onScopeChange={profileSyncEnabled && me ? setScope : null}
+      userId={null}
+      scope="device"
+      onScopeChange={null}
     />
   );
 }

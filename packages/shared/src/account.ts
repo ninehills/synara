@@ -93,7 +93,7 @@ export const ACCOUNT_URL_ENV_NAME = "SYNARA_ACCOUNT_URL";
  * agree on which service the stored credentials belong to; a second copy would
  * eventually point one of them somewhere else.
  */
-export const DEFAULT_ACCOUNT_URL = "https://api.synara.vrbty.dev";
+export const DEFAULT_ACCOUNT_URL = "";
 
 export interface AccountUrlResolutionInput {
   readonly flag?: string | undefined;

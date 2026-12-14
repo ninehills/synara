@@ -38,8 +38,8 @@ export const isServerMatesEnabled = (): boolean =>
  */
 const ALTO_FREE_FLAVORS: ReadonlySet<string> = new Set(["canary", "development"]);
 
-/** Whether this host enforces Synara Alto (Pro) server-side; fails closed for unknown hosts. */
-export const requiresServerAlto = (): boolean => !ALTO_FREE_FLAVORS.has(SERVER_DESKTOP_FLAVOR);
+/** Whether this host enforces Synara Alto (Pro) server-side; disabled in self-hosted mode. */
+export const requiresServerAlto = (): boolean => false;
 
 /** How long a check waits for a billing read already in flight before answering. */
 const ALTO_SETTLE_TIMEOUT_MS = 10_000;

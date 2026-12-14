@@ -66,6 +66,11 @@ async function download(
   progress: Set<SshRuntimeProgress>,
 ): Promise<string> {
   const url = sshRuntimeReleaseUrl(version, asset);
+  if (!url) {
+    throw new Error(
+      "No SSH runtime download URL is configured. Set SYNARA_SSH_RUNTIME_DIR or SYNARA_SSH_RUNTIME_BASE_URL.",
+    );
+  }
   const expected = readPublishedSha256(await (await fetchOk(`${url}.sha256`, signal)).text());
   if (!expected) throw new Error("The published runtime checksum is malformed.");
   const response = await fetchOk(url, signal);

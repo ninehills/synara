@@ -26,6 +26,7 @@ describe("ensureLocalSshRuntime", () => {
   const asset = sshRuntimeAssetName("1.8.0", "x64", "linux");
 
   it("downloads once, checks the published SHA-256 and reuses the verified cache", async () => {
+    vi.stubEnv("SYNARA_SSH_RUNTIME_BASE_URL", "https://mirror.example.test/releases");
     const fetchMock = vi.fn(async (url: string) =>
       url.endsWith(".sha256")
         ? new Response(`${sha256(archive)}  ${asset}\n`)
@@ -59,6 +60,7 @@ describe("ensureLocalSshRuntime", () => {
   });
 
   it("keeps a shared download running for the callers that did not cancel", async () => {
+    vi.stubEnv("SYNARA_SSH_RUNTIME_BASE_URL", "https://mirror.example.test/releases");
     const release = Promise.withResolvers<void>();
     vi.stubGlobal(
       "fetch",
@@ -85,6 +87,7 @@ describe("ensureLocalSshRuntime", () => {
   });
 
   it("rejects an archive that does not match its checksum and keeps nothing", async () => {
+    vi.stubEnv("SYNARA_SSH_RUNTIME_BASE_URL", "https://mirror.example.test/releases");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
@@ -104,6 +107,7 @@ describe("ensureLocalSshRuntime", () => {
   });
 
   it("explains a version with no published runtime", async () => {
+    vi.stubEnv("SYNARA_SSH_RUNTIME_BASE_URL", "https://mirror.example.test/releases");
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response("", { status: 404 })),

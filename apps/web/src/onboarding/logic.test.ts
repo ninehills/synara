@@ -53,7 +53,7 @@ describe("onboarding steps", () => {
     ).toEqual(["welcome", "agents", "tasks", "ready"]);
   });
 
-  it("offers the account step only to a signed-out user and pairing only once signed in", () => {
+  it("omits cloud account and phone pairing steps in self-hosted mode", () => {
     expect(
       resolveOnboardingSteps({
         remoteAvailable: true,
@@ -61,7 +61,7 @@ describe("onboarding steps", () => {
         signedIn: false,
         offerImport: false,
       }),
-    ).toEqual(["welcome", "agents", "tasks", "pocket", "account", "ready"]);
+    ).toEqual(["welcome", "agents", "tasks", "ready"]);
     expect(
       resolveOnboardingSteps({
         remoteAvailable: true,
@@ -69,8 +69,8 @@ describe("onboarding steps", () => {
         signedIn: true,
         offerImport: false,
       }),
-    ).toEqual(["welcome", "agents", "tasks", "pocket", "pair", "ready"]);
-    expect(FULL).toEqual(["welcome", "agents", "tasks", "pocket", "account", "pair", "ready"]);
+    ).toEqual(["welcome", "agents", "tasks", "ready"]);
+    expect(FULL).toEqual(["welcome", "agents", "tasks", "ready"]);
   });
 
   it("clamps navigation at both ends", () => {
@@ -88,10 +88,10 @@ describe("onboarding steps", () => {
       offerImport: false,
     });
     expect(nextOnboardingStep(signedOut, "account")).toBe("ready");
-    expect(previousOnboardingStep(signedOut, "ready")).toBe("account");
-    // Signing out on the pairing step drops it from the list; navigation still resolves.
+    expect(previousOnboardingStep(signedOut, "ready")).toBe("tasks");
+    // Removed steps still resolve cleanly in navigation.
     expect(nextOnboardingStep(signedOut, "pair")).toBe("ready");
-    expect(previousOnboardingStep(signedOut, "pair")).toBe("account");
+    expect(previousOnboardingStep(signedOut, "pair")).toBe("tasks");
   });
 
   it("places the import step after the agents while a Codex or Claude Code scan can still find work", () => {
