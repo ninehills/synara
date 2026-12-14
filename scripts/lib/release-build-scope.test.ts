@@ -35,7 +35,7 @@ describe("release build scope", () => {
     // release-platform.yml launches each app in the job that packaged it, which
     // proves startup only when the runner has the target's architecture.
     const runnerArch: Record<string, string> = {
-      "macos-15": "arm64",
+      "synara-mac-arm64": "arm64",
       "macos-15-intel": "x64",
       "ubuntu-24.04": "x64",
       "ubuntu-24.04-arm": "arm64",

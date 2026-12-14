@@ -115,19 +115,17 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
       - name: Compile the icon catalog with the pinned Xcode
+        env:
+          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
         run: |
           set -euo pipefail
-          if [[ -d /Applications/Xcode_27.2.app/Contents/Developer ]]; then
-            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
-          elif [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
-            export DEVELOPER_DIR="$(xcode-select -p)"
-          else
-            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
-          fi
           rm -rf mac-icon-catalog
           node scripts/mac-icon-catalog.ts compile --flavor "${{ matrix.flavor }}" --output mac-icon-catalog
+          xattr -cr mac-icon-catalog
       - name: Save trusted default-branch icon catalog
         if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          COPYFILE_DISABLE: "1"
         uses: actions/cache/save@v4
         with:
           path: mac-icon-catalog

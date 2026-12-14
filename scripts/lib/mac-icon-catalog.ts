@@ -18,9 +18,9 @@ export const MAC_ICON_CATALOG_FILE = "Assets.car";
 export const MAC_ICON_PROVENANCE_FILE = "provenance.json";
 // Icon Composer needs macOS 26 frameworks (AssetRuntime crashed on macOS 15);
 // native code keeps the macOS 15 SDK. Producer and release compile here only.
-export const MAC_ICON_RELEASE_RUNNER = "xcode-27";
+export const MAC_ICON_RELEASE_RUNNER = "synara-mac-icon";
 export const MAC_ICON_RELEASE_XCODE_VERSION = "27.2";
-export const MAC_ICON_RELEASE_DEVELOPER_DIR = `/Applications/Xcode_${MAC_ICON_RELEASE_XCODE_VERSION}.app/Contents/Developer`;
+export const MAC_ICON_RELEASE_DEVELOPER_DIR = "/Applications/Xcode.app/Contents/Developer";
 // Every packaged flavor; scripts/mac-icon-catalog.test.ts keeps this equal to
 // SYNARA_PACKAGED_DESKTOP_FLAVORS, which this file cannot import before install.
 export const MAC_ICON_FLAVORS = ["production", "canary", "cua", "remote"] as const;

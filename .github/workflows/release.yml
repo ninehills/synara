@@ -422,7 +422,7 @@ jobs:
     name: Compile macOS icon
     if: needs.preflight.outputs.package_mac == 'true' && needs.restore_mac_icon.outputs.hit != 'true'
     needs: [preflight, restore_mac_icon]
-    runs-on: ${{ vars.SYNARA_MAC_ICON_RUNNER || 'synara-mac-icon' }}
+    runs-on: synara-mac-icon
     timeout-minutes: 10
     permissions:
       contents: read
@@ -441,16 +441,9 @@ jobs:
       # actool arguments and Xcode pin shared with the cached producer.
       - name: Compile Icon Composer catalog
         env:
+          DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
           DESKTOP_FLAVOR: ${{ needs.preflight.outputs.desktop_flavor }}
-        run: |
-          if [[ -d /Applications/Xcode_27.2.app/Contents/Developer ]]; then
-            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
-          elif [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
-            export DEVELOPER_DIR="$(xcode-select -p)"
-          else
-            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
-          fi
-          node scripts/mac-icon-catalog.ts compile --flavor "$DESKTOP_FLAVOR" --output "$RUNNER_TEMP/mac-icon"
+        run: node scripts/mac-icon-catalog.ts compile --flavor "$DESKTOP_FLAVOR" --output "$RUNNER_TEMP/mac-icon"
 
       - name: Upload icon catalog
         uses: actions/upload-artifact@v7
@@ -479,7 +472,7 @@ jobs:
       matrix: ${{ fromJSON(needs.preflight.outputs.mac_matrix) }}
     uses: ./.github/workflows/release-platform.yml
     with: &release_platform_inputs
-      runner: ${{ matrix.id == 'mac-arm64' && (vars.SYNARA_MAC_ARM64_RUNNER || 'synara-mac-arm64') || matrix.runner }}
+      runner: ${{ matrix.runner }}
       label: ${{ matrix.label }}
       platform: ${{ matrix.platform }}
       arch: ${{ matrix.arch }}

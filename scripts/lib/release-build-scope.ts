@@ -4,7 +4,7 @@ export const releasePlatforms = [
   {
     id: "mac-arm64",
     label: "macOS arm64",
-    runner: "macos-15",
+    runner: "synara-mac-arm64",
     platform: "mac",
     target: "dmg",
     arch: "arm64",

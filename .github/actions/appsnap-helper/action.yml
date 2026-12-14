@@ -51,6 +51,8 @@ runs:
         shasum -a 256 helper helper.build.json > helper.sha256
     - name: Save AppSnap build
       if: steps.compile.outcome == 'success'
+      env:
+        COPYFILE_DISABLE: "1"
       uses: actions/cache/save@v5
       with:
         path: ${{ runner.temp }}/appsnap-release
