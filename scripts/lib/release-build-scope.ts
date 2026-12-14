@@ -10,15 +10,6 @@ export const releasePlatforms = [
     arch: "arm64",
   },
   {
-    id: "mac-x64",
-    label: "macOS x64",
-    // Build natively when GitHub's Apple Silicon runners have capacity limits.
-    runner: "macos-15-intel",
-    platform: "mac",
-    target: "dmg",
-    arch: "x64",
-  },
-  {
     id: "linux-x64",
     label: "Linux x64",
     runner: "ubuntu-24.04",
@@ -63,7 +54,7 @@ export function resolveReleaseBuildScope(
   const selected = releasePlatforms.filter(
     (entry) =>
       (platform === "all" || platform === entry.id) &&
-      (flavor !== "remote" || (entry.id !== "mac-x64" && entry.id !== "linux-arm64")) &&
+      (flavor !== "remote" || entry.id !== "linux-arm64") &&
       // The pinned compatibility release predates arm64 Linux support, so it
       // must not publish an arm64 build that would read the x86_64 feed.
       (lane !== "bridge" || entry.id !== "linux-arm64"),

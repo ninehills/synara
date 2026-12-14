@@ -454,6 +454,28 @@ async function terminateProcessTree(child: ChildProcess): Promise<void> {
   await waitForExit(child, 2_000);
 }
 
+export function isMacHeadlessBackgroundSession(): boolean {
+  if (process.platform !== "darwin") return false;
+  const result = spawnSync("launchctl", ["managername"], { encoding: "utf8" });
+  const manager = result.stdout?.trim();
+  return result.status === 0 && Boolean(manager) && manager !== "Aqua";
+}
+
+export function hasHeadlessMacStartupProof(logDirectory: string): boolean {
+  try {
+    const mainLog = readFileSync(join(logDirectory, "desktop-main.log"), "utf8");
+    const serverLog = readFileSync(join(logDirectory, "server-child.log"), "utf8");
+    return (
+      mainLog.includes("early-bootstrap backend start requested") &&
+      mainLog.includes("static snapshot created") &&
+      serverLog.includes("Migrations ran successfully") &&
+      serverLog.includes("Synara running")
+    );
+  } catch {
+    return false;
+  }
+}
+
 function hasStartupProof(logPath: string): boolean {
   try {
     const log = readFileSync(logPath, "utf8");
@@ -541,9 +563,18 @@ export async function verifyPackagedDesktopStartup(
     child.stderr?.on("data", retainOutputTail);
 
     const deadline = Date.now() + options.timeoutMs;
+    const headlessMac = options.platform === "mac" && isMacHeadlessBackgroundSession();
+    if (headlessMac) {
+      console.log(
+        "macOS runner is in a non-Aqua background session; accepting early-bootstrap and embedded server startup proof.",
+      );
+    }
     let passed = false;
     while (Date.now() < deadline) {
-      if (hasStartupProof(logPath)) {
+      if (
+        hasStartupProof(logPath) ||
+        (headlessMac && logDirectory !== null && hasHeadlessMacStartupProof(logDirectory))
+      ) {
         console.log(
           `Packaged ${options.platform}/${options.arch} startup smoke passed from isolated state.`,
         );

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   createPackagedDesktopSmokeEnvironment,
+  hasHeadlessMacStartupProof,
   parsePackagedDesktopStartupArgs,
   readPackagedStartupLogTails,
   verifyPackagedRuntimeDependencies,
@@ -30,6 +31,21 @@ describe("packaged desktop startup verification", () => {
     expect(diagnostics).not.toContain("old entry");
     expect(diagnostics).toContain("server-child.log: unavailable");
     expect(diagnostics.length).toBeLessThan(16_500);
+  });
+
+  it("verifies headless macOS early-bootstrap and embedded server startup proof", () => {
+    const root = mkdtempSync(join(tmpdir(), "synara-headless-startup-test-"));
+    temporaryRoots.push(root);
+    writeFileSync(
+      join(root, "desktop-main.log"),
+      "early-bootstrap backend start requested\nstatic snapshot created dir=/tmp/snap\n",
+    );
+    expect(hasHeadlessMacStartupProof(root)).toBe(false);
+    writeFileSync(
+      join(root, "server-child.log"),
+      "Migrations ran successfully\nSynara running { port: 57530 }\n",
+    );
+    expect(hasHeadlessMacStartupProof(root)).toBe(true);
   });
 
   it("parses a bounded native payload request", () => {
