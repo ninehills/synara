@@ -1,14 +1,20 @@
 import { availableParallelism } from "node:os";
 
-import { defineConfig, mergeConfig } from "vitest/config";
+import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 
+import selfHostedTestExclusions from "../../scripts/self-hosted-test-exclusions.json" with { type: "json" };
 import baseConfig from "../../vitest.config";
 import { PinnedShardSequencer } from "./vitest.shards";
+
+const excludeSelfHosted = process.env.SYNARA_SELF_HOSTED_TESTS === "1";
 
 export default mergeConfig(
   baseConfig,
   defineConfig({
     test: {
+      exclude: excludeSelfHosted
+        ? [...configDefaults.exclude, ...selfHostedTestExclusions.server]
+        : configDefaults.exclude,
       // Server integration tests exercise sqlite/git orchestration and can
       // legitimately exceed the default timeout when the full workspace suite
       // is running under CI load.

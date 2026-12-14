@@ -1,0 +1,24 @@
+{
+  "web": [
+    "src/components/hosts/HostDiscoverabilityPrompt.test.tsx",
+    "src/hooks/useAccount.test.tsx"
+  ],
+  "server": [
+    "src/accountSession.test.ts",
+    "src/agentGateway/hubWorkGateway.test.ts",
+    "src/agentGateway/mcpTransport.test.ts",
+    "src/auth/Layers/RemotePairingControlPlane.test.ts",
+    "src/auth/Layers/ServerAuth.test.ts",
+    "src/authEffectRoute.test.ts",
+    "src/betaFeatureGate.test.ts",
+    "src/computer/computerFrameRoute.test.ts",
+    "src/device/deviceFrameRoute.test.ts",
+    "src/git/Layers/GitManager.test.ts",
+    "src/hostUsageSnapshot.test.mjs",
+    "src/proEntitlement.test.ts",
+    "src/remoteBillingPolicy.test.ts",
+    "src/wsCanvasRpc.test.ts",
+    "src/wsHostsRpc.test.ts",
+    "src/wsRpc.connectionLifecycle.test.ts"
+  ]
+}

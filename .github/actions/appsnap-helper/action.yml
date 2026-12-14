@@ -12,7 +12,12 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        test "$DEVELOPER_DIR" = /Applications/Xcode_16.4.app/Contents/Developer
+        if [[ "$DEVELOPER_DIR" != /Applications/Xcode_16.4.app/Contents/Developer ]]; then
+          if [[ "${RUNNER_ENVIRONMENT:-}" != "self-hosted" || ! -d "$DEVELOPER_DIR" ]]; then
+            echo "Unexpected DEVELOPER_DIR: ${DEVELOPER_DIR:-<unset>}" >&2
+            exit 1
+          fi
+        fi
         {
           xcodebuild -version
           xcrun swiftc --version

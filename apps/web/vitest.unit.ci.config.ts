@@ -1,11 +1,15 @@
 import { configDefaults, defineConfig, mergeConfig } from "vitest/config";
 
+import selfHostedTestExclusions from "../../scripts/self-hosted-test-exclusions.json" with { type: "json" };
 import {
   BUNDLED_DEPS_GUARD_ENV,
   bundledDepsGuard,
   bundledDepsOptimizer,
 } from "../../vitest.unit-deps";
 import viteConfig from "./vite.config";
+
+const selfHostedExcludes =
+  process.env.SYNARA_SELF_HOSTED_TESTS === "1" ? selfHostedTestExclusions.web : [];
 
 // ChatView.tsx dominates the hot-path compile time, so it is a separate file
 // that runs beside the rest of the list.
@@ -38,7 +42,12 @@ export default mergeConfig(
             env: bundledDeps.env,
             name: "web",
             include: configDefaults.include,
-            exclude: [...configDefaults.exclude, localTimeTest, ...compilerTests],
+            exclude: [
+              ...configDefaults.exclude,
+              localTimeTest,
+              ...compilerTests,
+              ...selfHostedExcludes,
+            ],
             pool: "threads",
           },
         },

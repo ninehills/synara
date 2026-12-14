@@ -39,7 +39,7 @@ jobs:
       matrix:
         # Same runner and target pairs as the release Cua matrix.
         include:
-          - { runner: macos-15, arch: arm64 }
+          - { runner: synara-mac-arm64, arch: arm64 }
           - { runner: macos-15-intel, arch: x64 }
           - { runner: ubuntu-24.04, arch: x64 }
           - { runner: ubuntu-24.04-arm, arch: arm64 }
@@ -63,11 +63,23 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+      - name: Select macOS native toolchain
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -d /Applications/Xcode_16.4.app/Contents/Developer ]]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer" >> "$GITHUB_ENV"
+          elif [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
+            echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          else
+            echo "Missing /Applications/Xcode_16.4.app/Contents/Developer" >&2
+            exit 1
+          fi
+
       - name: Prepare the release Swift helper
         if: runner.os == 'macOS'
         uses: ./.github/actions/appsnap-helper
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
         with:
           save-cache: "true"
 
@@ -83,7 +95,7 @@ jobs:
       matrix:
         # Every release icon source: Stable and Remote share production.
         flavor: [production]
-    runs-on: xcode-27
+    runs-on: synara-mac-icon
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
@@ -103,10 +115,15 @@ jobs:
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
       - name: Compile the icon catalog with the pinned Xcode
-        env:
-          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
         run: |
           set -euo pipefail
+          if [[ -d /Applications/Xcode_27.2.app/Contents/Developer ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          elif [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
+            export DEVELOPER_DIR="$(xcode-select -p)"
+          else
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          fi
           rm -rf mac-icon-catalog
           node scripts/mac-icon-catalog.ts compile --flavor "${{ matrix.flavor }}" --output mac-icon-catalog
       - name: Save trusted default-branch icon catalog

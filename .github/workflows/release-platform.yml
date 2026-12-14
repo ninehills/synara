@@ -79,7 +79,7 @@ jobs:
       # the app bundles): at the end of an Intel leg mds and its importers held
       # the 4-core runner at a load average of 7 to 11. Nothing here searches.
       - name: Turn off Spotlight indexing
-        if: inputs.platform == 'mac'
+        if: inputs.platform == 'mac' && runner.environment != 'self-hosted'
         run: sudo mdutil -a -i off
 
       - name: Setup Node
@@ -139,10 +139,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The pinned apple-metal bridge requires the macOS 15 SDK.
-          # Icon Composer compiles separately on xcode-27 to avoid AssetRuntime
-          # framework crashes on the older native-build host.
-          native_developer_dir=/Applications/Xcode_16.4.app/Contents/Developer
+          # The pinned apple-metal bridge requires the macOS 15 SDK on hosted runners.
+          # Self-hosted macOS arm64 runners use their installed Xcode toolchain.
+          if [[ -d /Applications/Xcode_16.4.app/Contents/Developer ]]; then
+            native_developer_dir=/Applications/Xcode_16.4.app/Contents/Developer
+          elif [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
+            native_developer_dir="$(xcode-select -p)"
+          else
+            echo "Missing /Applications/Xcode_16.4.app/Contents/Developer" >&2
+            exit 1
+          fi
           test -d "$native_developer_dir"
           echo "DEVELOPER_DIR=$native_developer_dir" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$native_developer_dir" xcodebuild -version

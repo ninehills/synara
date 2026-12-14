@@ -200,7 +200,14 @@ jobs:
         run: bun run typecheck
 
       - name: Test every package except the server and web
-        run: bunx turbo run test --filter='!@synara/cli' --filter='!@synara/web' --filter='!@synara/analytics'
+        env:
+          SYNARA_SELF_HOSTED_TESTS: ${{ endsWith(needs.preflight.outputs.version, '-s') && '1' || vars.SYNARA_SELF_HOSTED_TESTS || '' }}
+        run: |
+          if [[ "${SYNARA_SELF_HOSTED_TESTS:-}" == "1" ]]; then
+            bunx turbo run test --filter='!@synara/cli' --filter='!@synara/web' --filter='!@synara/analytics'
+          else
+            bunx turbo run test --filter='!@synara/cli' --filter='!@synara/web'
+          fi
 
   # The web suite alone uses every core of its runner. Beside the nine other
   # packages on one runner it took twice as long and its cold imports passed
@@ -232,6 +239,8 @@ jobs:
         run: bun install --frozen-lockfile --concurrent-scripts=1
 
       - name: Test the web package
+        env:
+          SYNARA_SELF_HOSTED_TESTS: ${{ endsWith(needs.preflight.outputs.version, '-s') && '1' || vars.SYNARA_SELF_HOSTED_TESTS || '' }}
         run: bunx turbo run test --filter=@synara/web
 
   # The server package runs its files serially (see apps/server/package.json).
@@ -270,6 +279,8 @@ jobs:
         run: bun install --frozen-lockfile --concurrent-scripts=1
 
       - name: Test server shard ${{ matrix.shard }}
+        env:
+          SYNARA_SELF_HOSTED_TESTS: ${{ endsWith(needs.preflight.outputs.version, '-s') && '1' || vars.SYNARA_SELF_HOSTED_TESTS || '' }}
         run: bunx turbo run test --filter=@synara/cli -- --shard=${{ matrix.shard }}
 
   build_portable:
@@ -411,7 +422,7 @@ jobs:
     name: Compile macOS icon
     if: needs.preflight.outputs.package_mac == 'true' && needs.restore_mac_icon.outputs.hit != 'true'
     needs: [preflight, restore_mac_icon]
-    runs-on: xcode-27
+    runs-on: ${{ vars.SYNARA_MAC_ICON_RUNNER || 'synara-mac-icon' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -430,9 +441,16 @@ jobs:
       # actool arguments and Xcode pin shared with the cached producer.
       - name: Compile Icon Composer catalog
         env:
-          DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
           DESKTOP_FLAVOR: ${{ needs.preflight.outputs.desktop_flavor }}
-        run: node scripts/mac-icon-catalog.ts compile --flavor "$DESKTOP_FLAVOR" --output "$RUNNER_TEMP/mac-icon"
+        run: |
+          if [[ -d /Applications/Xcode_27.2.app/Contents/Developer ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          elif [[ "${RUNNER_ENVIRONMENT:-}" == "self-hosted" ]]; then
+            export DEVELOPER_DIR="$(xcode-select -p)"
+          else
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          fi
+          node scripts/mac-icon-catalog.ts compile --flavor "$DESKTOP_FLAVOR" --output "$RUNNER_TEMP/mac-icon"
 
       - name: Upload icon catalog
         uses: actions/upload-artifact@v7
@@ -461,7 +479,7 @@ jobs:
       matrix: ${{ fromJSON(needs.preflight.outputs.mac_matrix) }}
     uses: ./.github/workflows/release-platform.yml
     with: &release_platform_inputs
-      runner: ${{ matrix.runner }}
+      runner: ${{ matrix.id == 'mac-arm64' && (vars.SYNARA_MAC_ARM64_RUNNER || 'synara-mac-arm64') || matrix.runner }}
       label: ${{ matrix.label }}
       platform: ${{ matrix.platform }}
       arch: ${{ matrix.arch }}
